@@ -140,16 +140,17 @@ def _st_info(path):
             any(s["codec_type"] == "audio" for s in j["streams"]))
 
 
-def _st_frame_diffs(video, tmp, tag):
-    """Mean absolute pixel difference (0-255) between the video's frames and selftest_golden/."""
+def _st_frame_diffs(video, tmp, tag, golden=None, prefix="t1_"):
+    """Mean absolute pixel difference (0-255) between the video's frames and selftest_golden/ (or another golden folder + file prefix, e.g. T4)."""
     from PIL import ImageStat
     res = []
+    golden = Path(golden) if golden else GOLDEN_DIR
     for t in GOLDEN_TIMES:
         png = Path(tmp) / f"{tag}_{t}.png"
         subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", t, "-i", str(video),
                         "-frames:v", "1", str(png)], check=True)
         a = Image.open(png).convert("RGB")
-        b = Image.open(GOLDEN_DIR / f"t1_{t}.png").convert("RGB")
+        b = Image.open(golden / f"{prefix}{t}.png").convert("RGB")
         if a.size != b.size:
             res.append(999.0)
             continue
@@ -3291,3 +3292,540 @@ def _t3_compile_help(rec, quiet, feed, A, tmp):
     ok = not bad and r.returncode == 0 and not miss
     rec("T3-10 py_compile + --help (3 templates, flags, folders, fonts)", "PASS" if ok else "FAIL",
         f"compile errors={bad or 'none'}; --help rc={r.returncode} {len(t.splitlines())} lines; missing={miss or 'none'}")
+
+# ---- Template 4 "Overlay Studio" (registry id 5): cfg, timing, renders on both canvases, one pixel / geometry check per module -------
+_T4_CV = {"reels": (1080, 1920), "youtube": (1920, 1080)}
+_T4_GRAY = 47                                   # the grey speaker video 0x303030 after yuv420p -> rgb
+
+
+def _t4_dir(tmp):
+    """tmp/t4st: grey speaker clip per canvas (half size, with audio), magenta + green PNG media. Built once per selftest run."""
+    d = tmp / "t4st"
+    if (d / "grn.png").is_file():
+        return d
+    d.mkdir(exist_ok=True)
+    for cv, (W, H) in _T4_CV.items():
+        for nm, (w, h) in (("spk", (W // 2, H // 2)), ("wide", (640, 360)), ("tall", (360, 640))):
+            subprocess.check_call([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x303030:s={w}x{h}:r=25:d=2.5",
+                                   "-f", "lavfi", "-i", "sine=frequency=440:duration=2.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                                   "-shortest", str(d / f"{nm}_{cv}.mp4")])
+    Image.new("RGB", (400, 300), (200, 30, 200)).save(d / "mag.png")
+    Image.new("RGB", (400, 300), (30, 200, 60)).save(d / "grn.png")
+    return d
+
+
+def _t4_job(d, cv, out=None, preview=None, fit="fill", video=None, caps=None, **t4):
+    from mt.templates.t4.cfg import t4_cfg
+    W, H = _T4_CV[cv]
+    cfg = {"template_id": 5, "video": video or str(d / f"spk_{cv}.mp4"), "canvas": [W, H], "video_box": {"x": 0, "y": 0, "w": W, "h": H, "mode": fit},
+           "background": {"type": "color", "value": "#000000"}, "t4": t4_cfg({"canvas_mode": cv, "fit": fit, **t4}), "layers": [],
+           "captions": caps or [], "cards": [], "texts": [], "elements": [], "video_layers": []}
+    if out:
+        cfg["output"], cfg["preview"] = str(out), preview
+    return cfg
+
+
+def _t4_cap(A, style, **kw):
+    return dict({"srt": str(A / "en.srt"), "t4_style": style, "ref": "canvas", "font": _st_font(), "size": 56, "color": "#ffffff", "hl_color": "#FFC21A",
+                 "neon": "#19D3FF", "keywords": "Ahmed", "mode": "phrase", "max_words": 8, "anim": "fade", "anim_dur": 0.25, "y_pct": None}, **kw)
+
+
+def _t4_mods(d, A):
+    """Every T4 module as a cfg['t4'] fragment (+ caption streams) that is visible from t = 0 to the end of a 1.5 s clip."""
+    mag, grn, tm = str(d / "mag.png"), str(d / "grn.png"), {"start": 0, "hold": 3}
+    logos = [str(A / "icon.png"), str(A / "element.png"), str(A / "icon.png"), str(A / "element.png")]
+    return {
+        "frame": ({"frame": {"on": True}}, []),
+        "tag_a": ({"nameplate": dict({"on": True, "style": "tag_a", "name": "Ahmed Ibrahim", "role": "Web Developer"}, **tm)}, []),
+        "tag_b": ({"nameplate": dict({"on": True, "style": "tag_b", "name": "Ahmed Ibrahim", "role": "Web Developer"}, **tm)}, []),
+        "corner_list": ({"corner_list": dict({"on": True}, **tm)}, []),
+        "tiles": ({"tiles": [dict({"images": logos}, **tm)]}, []),
+        "cards": ({"cards": [dict({"media": grn, "label": "Development"}, **tm)]}, []),
+        "scenes": ({"scenes": [dict({"preset": "tech_overview"}, **tm)]}, []),
+        "split": ({"split": dict({"on": True, "media": mag}, **tm)}, []),
+        "broll": ({"broll": dict({"on": True, "media": grn}, **tm)}, []),
+        "pill": ({}, [_t4_cap(A, "pill")]),
+        "glow": ({}, [_t4_cap(A, "glow")]),
+        "twoline": ({}, [_t4_cap(A, "twoline")]),
+    }
+
+
+def _t4_still(quiet, cfg, tmp, name, t=1.0):
+    o = tmp / f"{name}.png"
+    quiet(render_still, cfg, str(o), t)
+    return Image.open(o).convert("RGB")
+
+
+def _t4_diff_module(quiet, d, A, tmp, key, t=1.5):
+    """-> {canvas: (still with the module, still without it, bbox of the clearly different pixels)}."""
+    t4, caps = _t4_mods(d, A)[key]
+    res = {}
+    for cv in _T4_CV:
+        base = _t4_still(quiet, _t4_job(d, cv), tmp, f"t4b_{cv}", t)
+        a = _t4_still(quiet, _t4_job(d, cv, caps=caps, **t4), tmp, f"t4_{key}_{cv}", t)
+        res[cv] = (a, base, _dbbox(a, base))
+    return res
+
+
+def _t4_inside(bb, W, H, m=44):
+    """Ink box >= 44 px from every edge (48 px safe margin minus a little glow)."""
+    return bool(bb) and bb[0] >= m and bb[1] >= m and W - bb[2] >= m and H - bb[3] >= m
+
+
+def _t4_count(img, box, pred):
+    px = list(img.crop(box).getdata())
+    return sum(1 for p in px if pred(p))
+
+
+# ---- T4-1: normalisers + timing ---------------------------------------------------------------------------------------------------
+@selftest_check("T4-1 config normaliser (junk, idempotent, modules, canvas)")
+def _t4_cfg_check(rec, quiet, feed, A, tmp):
+    from mt.templates.t4.cfg import T4_DEFAULTS, T4_MODULES, t4_canvas, t4_cfg
+    from mt.templates.t4.frame import t4_frame_cfg
+    from mt.templates.t4.nameplate import t4_corner_list_cfg, t4_nameplate_cfg
+    from mt.templates.t4.tiles import t4_tiles_cfg
+    from mt.templates.t4.cards import t4_cards_cfg
+    from mt.templates.t4.scenes import t4_scenes_cfg
+    from mt.templates.t4.split import t4_split_cfg
+    from mt.templates.t4.broll import t4_broll_cfg
+    from mt.templates.t4.reframe import t4_reframe_cfg
+    bad = []
+    junk = [None, 5, "x", [], {"junk": 1}, {"canvas_mode": 7, "fit": [], "backdrop": "red", "frame": 3, "tiles": "x"}]
+    for j in junk:
+        c = t4_cfg(j)
+        if c["canvas_mode"] != "auto" or c["fit"] != "fill" or c["backdrop"] != T4_DEFAULTS["backdrop"] or any(c[m].get("on") for m in T4_MODULES if isinstance(c[m], dict)):
+            bad.append(f"junk {j!r} -> {c['canvas_mode']}/{c['fit']}")
+    ok_idem = all(t4_cfg(t4_cfg(j)) == t4_cfg(j) for j in junk)
+    c = t4_cfg({"canvas_mode": "YouTube", "fit": "Fit", "backdrop": {"type": "blur", "strength": "99", "value": "#abc"}, "frame": {"on": 1, "text": "X"},
+                "tiles": [{"images": []}], "future_key": {"a": 1}})
+    ok_vals = (c["canvas_mode"] == "youtube" and c["fit"] == "fit" and c["backdrop"]["type"] == "blur" and c["backdrop"]["strength"] == 10
+               and c["backdrop"]["value"] == "#aabbcc" and c["frame"] == {"on": True, "text": "X"} and c["tiles"] == [{"images": []}]
+               and c["future_key"] == {"a": 1} and all(m in c for m in T4_MODULES))
+    ok_cv = (t4_canvas("reels") == [1080, 1920] and t4_canvas("youtube") == [1920, 1080] and t4_canvas("auto", {"w": 1920, "h": 1080}) == [1920, 1080]
+             and t4_canvas("auto", {"w": 720, "h": 1280}) == [1080, 1920] and t4_canvas("auto", None) == [1080, 1920] and t4_canvas(5, "x") == [1080, 1920])
+    mods = [t4_frame_cfg, t4_nameplate_cfg, t4_corner_list_cfg, t4_tiles_cfg, t4_cards_cfg, t4_scenes_cfg, t4_split_cfg, t4_broll_cfg, t4_reframe_cfg]
+    raised = []
+    for fn in mods:
+        for j in junk + [{"on": True}, {"media": 5, "start": "zz", "hold": [], "angle": "q", "anchor": 9}, [None, 3, "x"]]:
+            try:
+                quiet(fn, j)
+            except Exception as e:
+                raised.append(f"{fn.__name__}({j!r}): {e!r}")
+    ok = not bad and ok_idem and ok_vals and ok_cv and not raised
+    rec("T4-1 config normaliser (junk, idempotent, modules, canvas)", "PASS" if ok else "FAIL",
+        f"junk->defaults={not bad} idempotent={ok_idem} values/extras={ok_vals} canvas={ok_cv} 9 module normalisers x 9 junk inputs raised={raised[:2] or 'none'} {bad[:2]}")
+
+
+@selftest_check("T4-1 timing: t4_time / t4_stagger")
+def _t4_timing_check(rec, quiet, feed, A, tmp):
+    from mt.templates.t4.timing import t4_stagger, t4_time
+    from mt.templates.t4.warn import t4_warn_reset
+    cues = [(0.0, 1.0, "hello there"), (2.0, 3.0, "world peace now")]
+    inf = float("inf")
+    cases = [({"start": 1, "hold": 2}, 10, 4, (1.0, 3.0), 0), ({"start": 1}, 10, 4, (1.0, 5.0), 0), ({"start": 1}, 10, None, (1.0, 10.0), 0),
+             ({"start": 1, "end": 6}, 10, 4, (1.0, 6.0), 0), ({"start": 1, "end": 0.5}, 10, 4, (1.0, 5.0), 1), ({"start": 9, "hold": 5}, 10, 4, (9.0, 10.0), 0),
+             ({"start": -3, "hold": 2}, 10, 4, (0.0, 2.0), 0), ({"start": "0:04", "hold": "3s"}, 10, 4, (4.0, 7.0), 0), ({"start": 12}, 10, 4, None, 1),
+             ({"trigger": "world"}, 10, 4, (2.0, 6.0), 0), ({"trigger": "zzz", "start": 1}, 10, 4, (1.0, 5.0), 1), ({"trigger": "zzz"}, 10, 4, None, 1),
+             ({"start": 1, "hold": 0.01}, 10, 4, None, 0), (None, 10, 4, None, 1), (5, 10, 4, None, 1), ("x", 10, 4, None, 1), ({"start": float("nan")}, 10, 4, None, 1),
+             ({"start": inf}, 10, 4, None, 1)]
+    bad = []
+    for e, dur, hold, want, nwarn in cases:
+        t4_warn_reset()
+        try:
+            got, w = quiet_warn(quiet, t4_time, e, cues, dur, hold)
+        except Exception as ex:
+            bad.append(f"{e!r}: raised {ex!r}")
+            continue
+        if got != want or len(w) != nwarn:
+            bad.append(f"{e!r} -> {got} warn={len(w)} (want {want}/{nwarn})")
+    st_ok = t4_stagger(3, 0.2) == [0.0, 0.2, 0.4] and t4_stagger(0, 0.2) == [] and t4_stagger(-1, 0.1) == [] and t4_stagger(3, "x") == [0.0, 0.0, 0.0]
+    ok = not bad and st_ok
+    rec("T4-1 timing: t4_time / t4_stagger", "PASS" if ok else "FAIL", f"{len(cases) - len(bad)}/{len(cases)} t4_time cases, stagger={st_ok} {bad[:3]}")
+
+
+def quiet_warn(quiet, fn, *a):
+    """-> (result, [t4_warn lines]) : runs fn with stdout captured and collects the '[!]' lines it printed."""
+    import contextlib
+    import io
+    from mt.templates.t4.warn import t4_warn_reset
+    t4_warn_reset()                     # t4_warn prints every message once per render: forget the earlier ones
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        r = fn(*a)
+    return r, [ln for ln in buf.getvalue().splitlines() if "[!]" in ln]
+
+
+# ---- T4-1: every module renders 1.5 s on both canvases ---------------------------------------------------------------------------
+@selftest_check("T4-1 every module renders 1.5 s on both canvases (size, duration, audio)")
+def _t4_render_all(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    mods = _t4_mods(d, A)
+    extra = {"base fit+blur": ({"fit": "fit", "backdrop": {"type": "blur", "strength": 5}}, [], "fit"),
+             "cards video(original)": ({"cards": [{"media": "original", "seg_start": 0, "label": "Live", "start": 0, "hold": 3}]}, [], "fill"),
+             "split+reframe": ({"split": {"on": True, "media": str(d / "mag.png"), "start": 0, "hold": 3}, "reframe": {"on": True}}, [], "fill")}
+    plan = [(k, v[0], v[1], "fill") for k, v in mods.items()] + [(k, v[0], v[1], v[2]) for k, v in extra.items()]
+    bad, n = [], 0
+    for name, t4, caps, fit in plan:
+        for cv, (W, H) in _T4_CV.items():
+            kw = dict(t4)
+            kw.pop("fit", None)
+            out = tmp / f"t4r_{name.replace(' ', '_').replace('+', '_').replace('(', '').replace(')', '')}_{cv}.mp4"
+            cfg = _t4_job(d, cv, out, 1.5, fit=fit, caps=caps, **kw)
+            try:
+                quiet(render, cfg)
+                info = _st_info(out) if out.is_file() else None
+            except BaseException as e:
+                info = None
+                bad.append(f"{name}/{cv}: crashed {e!r}")
+                continue
+            n += 1
+            if not info or info[:2] != (W, H) or abs(info[2] - 1.5) > 0.3 or not info[3]:
+                bad.append(f"{name}/{cv}: {info and (info[0], info[1], round(info[2], 2), info[3])}")
+    rec("T4-1 every module renders 1.5 s on both canvases (size, duration, audio)", "PASS" if not bad else "FAIL",
+        f"{n - len(bad)}/{len(plan) * 2} renders ok ({len(plan)} modules x 2 canvases; 1080x1920 + 1920x1080, ~1.5 s, 1 audio) {bad[:4]}")
+
+
+# ---- T4-1: one pixel / geometry assertion per module ----------------------------------------------------------------------------
+@selftest_check("T4-1 base video: fill covers the canvas, fit letterboxes with the backdrop colour")
+def _t4_px_base(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        letter = "wide" if cv == "reels" else "tall"            # 16:9 clip on 9:16 canvas / 9:16 clip on 16:9 canvas -> bars
+        pts = {"wide": [(5, 5), (W - 6, H - 6)], "tall": [(5, 5), (W - 6, H - 6)]}[letter]
+        fit = _t4_still(quiet, _t4_job(d, cv, fit="fit", video=str(d / f"{letter}_{cv}.mp4"), backdrop={"type": "color", "value": "#112233"}), tmp, f"t4_fit_{cv}", 0.5)
+        fill = _t4_still(quiet, _t4_job(d, cv, fit="fill", video=str(d / f"{letter}_{cv}.mp4")), tmp, f"t4_fill_{cv}", 0.5)
+        bars = all(max(abs(a - b) for a, b in zip(fit.getpixel(p), (17, 34, 51))) < 6 for p in pts)
+        cen = max(abs(a - _T4_GRAY) for a in fit.getpixel((W // 2, H // 2))) < 8
+        cov = all(max(abs(a - _T4_GRAY) for a in fill.getpixel(p)) < 8 for p in pts + [(W // 2, H // 2)])
+        if not (bars and cen and cov):
+            bad.append(f"{cv}: bars={bars} centre={cen} fill_covers={cov}")
+        det.append(f"{cv}: corner={fit.getpixel((5, 5))} fill corner={fill.getpixel((5, 5))}")
+    rec("T4-1 base video: fill covers the canvas, fit letterboxes with the backdrop colour", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 frame: HUD rails touch every edge, cyan corners, video centre untouched")
+def _t4_px_frame(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        a, base, bb = _t4_diff_module(quiet, d, A, tmp, "frame")[cv]
+        edges = bool(bb) and bb[0] <= 16 and bb[1] <= 16 and W - bb[2] <= 16 and H - bb[3] <= 16
+        centre = (int(W * .2), int(H * .2), int(W * .8), int(H * .8))
+        same = _dbbox(a.crop(centre), base.crop(centre)) is None
+        cyan = lambda p: p[0] < 110 and p[1] > 170 and p[2] > 200
+        cs = [_t4_count(a, box, cyan) for box in ((0, 0, 200, 200), (W - 200, 0, W, 200), (0, H - 200, 200, H), (W - 200, H - 200, W, H))]
+        if not (edges and same and min(cs) > 100):
+            bad.append(f"{cv}: bbox={bb} centre_same={same} cyan px per corner={cs}")
+        det.append(f"{cv}: bbox={bb} cyan corners={cs}")
+    rec("T4-1 frame: HUD rails touch every edge, cyan corners, video centre untouched", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 nameplate: tag_a bottom-left, tag_b top-left, ink inside the 48 px margin")
+def _t4_px_nameplate(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for key, low in (("tag_a", True), ("tag_b", False)):
+        for cv, (W, H) in _T4_CV.items():
+            bb = _t4_diff_module(quiet, d, A, tmp, key)[cv][2]
+            pos = bool(bb) and (bb[0] + bb[2]) / 2 < W / 2 and (((bb[1] + bb[3]) / 2 > H / 2) == low) and (bb[2] - bb[0]) < 0.65 * W
+            if not (_t4_inside(bb, W, H) and pos):
+                bad.append(f"{key}/{cv}: bbox={bb}")
+            det.append(f"{key}/{cv}={bb}")
+    rec("T4-1 nameplate: tag_a bottom-left, tag_b top-left, ink inside the 48 px margin", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 corner_list: laptop + list in the bottom half, inside the margin")
+def _t4_px_corner(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        bb = _t4_diff_module(quiet, d, A, tmp, "corner_list")[cv][2]
+        ok = _t4_inside(bb, W, H) and bb[1] > H / 2 and bb[0] < 0.3 * W and bb[2] > 0.7 * W
+        if not ok:
+            bad.append(f"{cv}: bbox={bb}")
+        det.append(f"{cv}={bb}")
+    rec("T4-1 corner_list: laptop + list in the bottom half, inside the margin", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 tiles: glass tile group on the left, vertically centred, inside the margin")
+def _t4_px_tiles(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        bb = _t4_diff_module(quiet, d, A, tmp, "tiles")[cv][2]
+        ok = _t4_inside(bb, W, H) and bb[2] < 0.35 * W and abs((bb[1] + bb[3]) / 2 - H / 2) < 0.08 * H and bb[3] - bb[1] >= 200 * min(W, H) / 1080
+        if not ok:
+            bad.append(f"{cv}: bbox={bb}")
+        det.append(f"{cv}={bb}")
+    rec("T4-1 tiles: glass tile group on the left, vertically centred, inside the margin", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 cards: image card top-right with its picture colour, inside the margin")
+def _t4_px_cards(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        a, base, bb = _t4_diff_module(quiet, d, A, tmp, "cards")[cv]
+        green = _t4_count(a, bb, lambda p: p[1] > 150 and p[0] < 90 and p[2] < 110) if bb else 0
+        ok = _t4_inside(bb, W, H) and (bb[0] + bb[2]) / 2 > W / 2 and (bb[1] + bb[3]) / 2 < H / 2 and green > 3000
+        if not ok:
+            bad.append(f"{cv}: bbox={bb} picture px={green}")
+        det.append(f"{cv}={bb} picture px={green}")
+    rec("T4-1 cards: image card top-right with its picture colour, inside the margin", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 scenes: tech_overview stays out of the centre safe zone, spans the canvas")
+def _t4_px_scenes(rec, quiet, feed, A, tmp):
+    from mt.templates.t4.scenes import SAFE_ZONE
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        a, base, bb = _t4_diff_module(quiet, d, A, tmp, "scenes")[cv]
+        z = SAFE_ZONE["tech_overview"]["portrait" if H > W else "landscape"]
+        zone_clean = _dbbox(a.crop(tuple(int(v) for v in z)), base.crop(tuple(int(v) for v in z))) is None
+        span = bool(bb) and ((bb[3] - bb[1]) > 0.7 * H if H > W else (bb[2] - bb[0]) > 0.7 * W)
+        if not (_t4_inside(bb, W, H) and zone_clean and span):
+            bad.append(f"{cv}: bbox={bb} zone_clean={zone_clean} spans={span}")
+        det.append(f"{cv}={bb} zone {tuple(z)} clean={zone_clean}")
+    rec("T4-1 scenes: tech_overview stays out of the centre safe zone, spans the canvas", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 split: media colour on its side only, speaker colour on the other")
+def _t4_px_split(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        a = _t4_diff_module(quiet, d, A, tmp, "split")[cv][0]
+        pm, ps = ((W // 2, int(H * .9)), (W // 2, int(H * .1))) if cv == "reels" else ((int(W * .92), H // 2), (int(W * .1), H // 2))
+        pa, pb = a.getpixel(pm), a.getpixel(ps)
+        mag = pa[0] > 150 and pa[2] > 150 and pa[1] < 100
+        spk = max(abs(v - _T4_GRAY) for v in pb) < 12
+        if not (mag and spk):
+            bad.append(f"{cv}: media side {pa} speaker side {pb}")
+        det.append(f"{cv}: media {pa} speaker {pb}")
+    rec("T4-1 split: media colour on its side only, speaker colour on the other", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 broll: media fills the whole canvas in the hold")
+def _t4_px_broll(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        a, base, bb = _t4_diff_module(quiet, d, A, tmp, "broll")[cv]
+        isg = lambda p: p[1] > 150 and p[0] < 90 and p[2] < 110
+        frac = _t4_count(a.resize((W // 8, H // 8)), (0, 0, W // 8, H // 8), isg) / float((W // 8) * (H // 8))
+        base_frac = _t4_count(base.resize((W // 8, H // 8)), (0, 0, W // 8, H // 8), isg) / float((W // 8) * (H // 8))
+        if not (frac > 0.7 and base_frac < 0.01 and isg(a.getpixel((W // 2, H // 2)))):
+            bad.append(f"{cv}: green share {frac:.2f} (without b-roll {base_frac:.2f})")
+        det.append(f"{cv}: green share {frac:.2f}")
+    rec("T4-1 broll: media fills the whole canvas in the hold", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 captions pill / glow / twoline: lower part, centred, inside the margin, 3 different looks")
+def _t4_px_captions(rec, quiet, feed, A, tmp):
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        boxes = {}
+        for key in ("pill", "glow", "twoline"):
+            bb = _t4_diff_module(quiet, d, A, tmp, key, 0.8)[cv][2]
+            boxes[key] = bb
+            ok = _t4_inside(bb, W, H) and bb[1] > 0.6 * H and abs((bb[0] + bb[2]) / 2 - W / 2) < 0.06 * W
+            if key == "pill":
+                ok = ok and (bb[2] - bb[0]) <= 0.84 * W + 4
+            if not ok:
+                bad.append(f"{key}/{cv}: bbox={bb}")
+        if len(set(boxes.values())) != 3:
+            bad.append(f"{cv}: styles look the same {boxes}")
+        det.append(f"{cv}: " + " ".join(f"{k}={v}" for k, v in boxes.items()))
+    rec("T4-1 captions pill / glow / twoline: lower part, centred, inside the margin, 3 different looks", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 reframe: ffmpeg zoom expressions for the speaker side (geometry), off / fit = none")
+def _t4_geo_reframe(rec, quiet, feed, A, tmp):
+    from mt.common import probe
+    from mt.templates.t4.reframe import t4_reframe_vf, t4_visible_rect
+    from mt.templates.t4.split import t4_split_plan
+    d = _t4_dir(tmp)
+    bad, det = [], []
+    for cv, (W, H) in _T4_CV.items():
+        sp = {"on": True, "media": str(d / "mag.png"), "start": 0, "hold": 3}
+        cfg = _t4_job(d, cv, split=sp, reframe={"on": True})
+        info = probe(cfg["video"])
+        vf, _w = quiet_warn(quiet, t4_reframe_vf, cfg, info, cfg["video_box"])
+        plan = t4_split_plan(cfg, float(info["duration"]), float(info["fps"]))
+        rect = t4_visible_rect(plan)
+        off = t4_reframe_vf(_t4_job(d, cv, split=sp), info, cfg["video_box"])
+        fit_cfg = _t4_job(d, cv, fit="fit", split=sp, reframe={"on": True})
+        fit_vf, fit_w = quiet_warn(quiet, t4_reframe_vf, fit_cfg, info, fit_cfg["video_box"])
+        # reels: speaker on top (seam leaves the bottom part to the media); youtube: speaker on the left
+        rect_ok = rect is not None and rect[0] == 0 and rect[1] == 0 and ((rect[2] == W and 0 < rect[3] < H) if cv == "reels" else (rect[3] == H and 0 < rect[2] < W))
+        vf_ok = vf is not None and len(vf) == 3 and "scale=" in vf[0] and all(isinstance(x, str) and x for x in vf)
+        if not (rect_ok and vf_ok and off is None and fit_vf is None and len(fit_w) == 1):
+            bad.append(f"{cv}: rect={rect} vf={'ok' if vf_ok else vf} off={off} fit={fit_vf} warn={len(fit_w)}")
+        det.append(f"{cv}: visible rect={tuple(round(v) for v in rect) if rect else None}")
+    rec("T4-1 reframe: ffmpeg zoom expressions for the speaker side (geometry), off / fit = none", "PASS" if not bad else "FAIL", " | ".join(bad or det))
+
+
+@selftest_check("T4-1 questions: Enter-through = plain video, frame group 'y' -> frame on, both give a valid 1.5 s render")
+def _t4_questions(rec, quiet, feed, A, tmp):
+    import builtins
+    import contextlib
+    import io
+    import re
+    from mt.templates.t4.cfg import t4_cfg
+    saved = builtins.input
+    d = tmp / "t4q"
+    d.mkdir(exist_ok=True)
+    res = {}
+    try:
+        for variant in ("enter", "frame"):
+            out = d / f"{variant}.mp4"
+            prompts, buf = [], io.StringIO()
+
+            def fake(prompt="", variant=variant, out=out, prompts=prompts, buf=buf):
+                prompts.append(prompt)
+                if len(prompts) > 200:
+                    raise EOFError                          # a question loop that never accepts Enter must not hang the selftest
+                if prompt.startswith("Choice") and len(prompts) == 1:
+                    return "5"
+                for k, v in (("Video path", str(A / "test.mp4")), ("Output file", str(out)), ("Quick test", "1.5")):
+                    if prompt.startswith(k):
+                        return v
+                heads = re.findall(r"=== (\d+)\.", buf.getvalue())
+                if variant == "frame" and prompt.startswith("Use this module") and heads and heads[-1] == "5":
+                    return "y"
+                return ""
+            builtins.input = fake
+            with contextlib.redirect_stdout(buf):
+                c = interactive()
+            builtins.input = saved
+            text = buf.getvalue()
+            heads = [f"=== {i}." for i in range(1, 14)]
+            hp = [text.find(h) for h in heads]
+            c["output"], c["preview"] = str(out), 1.5
+            quiet(render, c)
+            info = _st_info(out) if out.is_file() else None
+            res[variant] = (c, info, all(x >= 0 for x in hp) and hp == sorted(hp), recap_line(c), len(prompts))
+        c0, i0, h0, r0, n0 = res["enter"]
+        c1, i1, h1, r1, n1 = res["frame"]
+        plain = c0["template_id"] == 5 and not any(c0["t4"][m].get("on") for m in ("frame", "nameplate", "corner_list", "split", "broll")) and "ON: -" in r0
+        framed = c1["t4"]["frame"]["on"] is True and bool(c1["t4"]["frame"].get("text")) and "frame" in r1.split("ON:")[1].split("|")[0]
+        sizes = all(i and i[:2] == tuple(c["canvas"]) and abs(i[2] - 1.5) < 0.3 and i[3] for c, i in ((c0, i0), (c1, i1)))
+        norm = c0["t4"] == t4_cfg(c0["t4"]) and c1["t4"] == t4_cfg(c1["t4"])
+        ok = plain and framed and sizes and norm and h0 and h1 and n1 >= n0
+        rec("T4-1 questions: Enter-through = plain video, frame group 'y' -> frame on, both give a valid 1.5 s render", "PASS" if ok else "FAIL",
+            f"plain={plain} frame_on={framed} renders={sizes} cfg normalised={norm} headers 1..13 in order={h0 and h1} prompts {n0}/{n1} | {r1}")
+    finally:
+        builtins.input = saved
+
+
+# ---- T4 golden frames (selftest_golden_t4/): 3 frames per canvas of a real --job render with every kind of module ---------------------
+GOLDEN_T4_DIR = BASE / "selftest_golden_t4"
+_T4_GOLD_SRT = ("1\n00:00:00,000 --> 00:00:01,200\nI am *Ahmed* Ibrahim, web developer\n\n"
+                "2\n00:00:01,300 --> 00:00:02,400\nI build Flutter and Django apps fast\n\n"
+                "3\n00:00:02,500 --> 00:00:03,200\nFollow me for more videos\n")
+
+
+def _t4_golden_assets(a):
+    """Small deterministic inputs for the T4 golden: one speaker clip per canvas (3.2 s + audio), two pictures, one SRT, two logos."""
+    a = Path(a)
+    a.mkdir(parents=True, exist_ok=True)
+    for cv, (w, h) in (("reels", (540, 960)), ("youtube", (960, 540))):
+        subprocess.check_call([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate=25:duration=3.2",
+                               "-f", "lavfi", "-i", "sine=frequency=440:duration=3.2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "26",
+                               "-c:a", "aac", "-shortest", str(a / f"spk_{cv}.mp4")])
+    for nm, (c0, c1) in (("media_a", ((20, 60, 160), (240, 120, 40))), ("media_b", ((120, 30, 140), (30, 200, 150)))):
+        im = Image.new("RGB", (800, 600))
+        px = im.load()
+        for y in range(600):
+            for x in range(800):
+                t = (x / 800.0 + y / 600.0) / 2.0
+                px[x, y] = tuple(int(c0[i] + (c1[i] - c0[i]) * t) for i in range(3))
+        g = ImageDraw.Draw(im)
+        for k in range(5):
+            g.ellipse((60 + k * 130, 150 + (k % 2) * 140, 200 + k * 130, 290 + (k % 2) * 140), outline=(255, 255, 255), width=6)
+        im.save(a / f"{nm}.png")
+    (a / "en.srt").write_text(_T4_GOLD_SRT, encoding="utf-8")
+    ic = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+    ImageDraw.Draw(ic).polygon([(64, 8), (120, 64), (64, 120), (8, 64)], fill=(255, 255, 255, 255))
+    ic.save(a / "icon.png")
+    el = Image.new("RGBA", (400, 300), (0, 0, 0, 0))
+    g = ImageDraw.Draw(el)
+    g.rounded_rectangle((10, 10, 390, 290), radius=30, fill=(255, 140, 0, 255), outline=(255, 255, 255, 255), width=8)
+    g.ellipse((120, 70, 280, 230), fill=(30, 30, 30, 255))
+    el.save(a / "element.png")
+
+
+def _t4_golden_job(a, cv, out, font):
+    """The golden job of one canvas. 0.5 s = scene + caption + frame; 1.5 s = name tag + tiles + card + split + caption + frame; 2.5 s = b-roll + tag +
+    caption + frame. Every text module gets the same explicit font file, so the frames do not depend on the machine's default font."""
+    import copy
+    from mt.templates.t4.scenes import DEFAULT_WIDGETS
+    from mt.templates.t4.cfg import t4_cfg
+    a = Path(a)                                    # every path below is written with forward slashes: portable, and the {GOLDEN}/ swap works on Windows too
+    W, H = _T4_CV[cv]
+    widgets = copy.deepcopy(DEFAULT_WIDGETS["tech_overview"])
+    for w in widgets:
+        w["font"] = font
+    t4 = t4_cfg({
+        "canvas_mode": cv, "fit": "fill",
+        "frame": {"on": True, "font": font},
+        "nameplate": {"on": True, "style": "tag_a", "name": "Ahmed Ibrahim", "role": "Web Developer", "start": 1.0, "hold": 2.0, "font": font},
+        "tiles": [{"images": [(a / "icon.png").as_posix(), (a / "element.png").as_posix(), (a / "icon.png").as_posix(), (a / "element.png").as_posix()], "start": 1.3, "hold": 0.9}],
+        "cards": [{"media": (a / "media_a.png").as_posix(), "label": "Development", "start": 1.3, "hold": 0.9, "font": font}],
+        "scenes": [{"preset": "tech_overview", "widgets": widgets, "start": 0.0, "hold": 1.3, "stagger": 0.05, "anim_dur": 0.3}],
+        "split": {"on": True, "media": (a / "media_b.png").as_posix(), "start": 1.3, "hold": 0.9, "font": font, "labels": ["01 | SPEAKER", "02 | SCREEN"]},
+        "broll": {"on": True, "media": (a / "media_a.png").as_posix(), "start": 2.2, "hold": 0.8},
+    })
+    cap = {"srt": (a / "en.srt").as_posix(), "t4_style": "pill", "ref": "canvas", "font": font, "size": 56, "color": "#ffffff", "hl_color": "#FFC21A", "neon": "#19D3FF",
+           "keywords": "Ahmed", "mode": "phrase", "max_words": 8, "anim": "fade", "anim_dur": 0.25, "y_pct": None}
+    return {"template_id": 5, "video": (a / f"spk_{cv}.mp4").as_posix(), "canvas": [W, H], "video_box": {"x": 0, "y": 0, "w": W, "h": H, "mode": "fill"},
+            "background": {"type": "color", "value": "#000000"}, "t4": t4, "layers": [], "captions": [cap], "cards": [], "texts": [], "elements": [],
+            "video_layers": [], "output": Path(out).as_posix(), "preview": 3.0}
+
+
+def _t4_golden_status():
+    """None if the T4 golden comparison is possible, else a SKIP reason."""
+    g = GOLDEN_T4_DIR
+    try:
+        meta = json.loads((g / "meta.json").read_text(encoding="utf-8"))
+    except Exception:
+        return "selftest_golden_t4/ not found next to the script"
+    need = [g / f"t4_{cv}_{t}.png" for cv in _T4_CV for t in GOLDEN_TIMES] + [g / f"t4_{cv}_job_portable.json" for cv in _T4_CV] + [g / "selftest_font.ttf"]
+    miss = [p.name for p in need if not p.is_file()]
+    if miss:
+        return "selftest_golden_t4/ incomplete: " + ", ".join(miss[:3])
+    if meta.get("arabic_mode") == "raqm" and _mt_fonts.ARABIC_MODE != "raqm":
+        return "golden was made with Arabic engine 'raqm', this machine cannot use it"
+    return None
+
+
+@selftest_check("T4-1 golden frames (reels + youtube, 3 each) vs selftest_golden_t4/ (diff < 1.0)")
+def _t4_golden_check(rec, quiet, feed, A, tmp):
+    name = "T4-1 golden frames (reels + youtube, 3 each) vs selftest_golden_t4/ (diff < 1.0)"
+    skip = _t4_golden_status()
+    if skip:
+        rec(name, "SKIP", skip)
+        return
+    g = GOLDEN_T4_DIR
+    mode = json.loads((g / "meta.json").read_text(encoding="utf-8")).get("arabic_mode") or "reshape"
+    res, bad = {}, []
+    for cv in _T4_CV:
+        # a subprocess with --arabic-mode = the golden's engine: same text layout as when the golden was made, no global state touched
+        job = json.loads((g / f"t4_{cv}_job_portable.json").read_text(encoding="utf-8").replace("{GOLDEN}/", g.as_posix() + "/"))
+        out = tmp / f"t4g_{cv}.mp4"
+        job["output"] = str(out)
+        jp = tmp / f"t4g_{cv}.json"
+        jp.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        r = subprocess.run([sys.executable, str(_SCRIPT), "--job", str(jp), "--arabic-mode", mode], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=900)
+        if r.returncode != 0 or not out.is_file():
+            bad.append(f"{cv}: render rc={r.returncode} {(r.stderr or r.stdout)[-120:]}")
+            continue
+        res[cv] = _st_frame_diffs(out, tmp, f"t4g_{cv}", g, f"t4_{cv}_")
+        if max(res[cv]) >= 1.0:
+            bad.append(f"{cv}: diff {max(res[cv]):.3f}")
+    rec(name, "PASS" if not bad and len(res) == 2 else "FAIL",
+        " | ".join(f"{cv} diff @0.5/1.5/2.5 = " + " / ".join(f"{x:.3f}" for x in v) for cv, v in res.items()) + (" | " + "; ".join(bad) if bad else ""))

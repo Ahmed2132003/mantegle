@@ -1,0 +1,20 @@
+{
+ "arabic_mode": "reshape",
+ "font": "selftest_font.ttf (DejaVu Sans Bold) for every text module",
+ "note": "frames of a real --job render (3 s preview) of the Template 4 code: 1080x1920 + 1920x1080; 0.5 s = tech_overview scene + pill caption + HUD frame; 1.5 s = name tag + logo tiles + image card + split screen + caption + frame; 2.5 s = b-roll takeover + tag + caption + frame",
+ "times": [
+  0.5,
+  1.5,
+  2.5
+ ],
+ "canvases": {
+  "reels": [
+   1080,
+   1920
+  ],
+  "youtube": [
+   1920,
+   1080
+  ]
+ }
+}

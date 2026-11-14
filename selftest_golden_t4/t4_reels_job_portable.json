@@ -1,0 +1,187 @@
+{
+ "template_id": 5,
+ "video": "{GOLDEN}/assets/spk_reels.mp4",
+ "canvas": [
+  1080,
+  1920
+ ],
+ "video_box": {
+  "x": 0,
+  "y": 0,
+  "w": 1080,
+  "h": 1920,
+  "mode": "fill"
+ },
+ "background": {
+  "type": "color",
+  "value": "#000000"
+ },
+ "t4": {
+  "canvas_mode": "reels",
+  "fit": "fill",
+  "backdrop": {
+   "type": "color",
+   "value": "#000000",
+   "path": "",
+   "strength": 5
+  },
+  "frame": {
+   "on": true,
+   "font": "{GOLDEN}/selftest_font.ttf"
+  },
+  "nameplate": {
+   "on": true,
+   "style": "tag_a",
+   "name": "Ahmed Ibrahim",
+   "role": "Web Developer",
+   "start": 1.0,
+   "hold": 2.0,
+   "font": "{GOLDEN}/selftest_font.ttf"
+  },
+  "corner_list": {
+   "on": false
+  },
+  "tags": {
+   "on": false
+  },
+  "tiles": [
+   {
+    "images": [
+     "{GOLDEN}/assets/icon.png",
+     "{GOLDEN}/assets/element.png",
+     "{GOLDEN}/assets/icon.png",
+     "{GOLDEN}/assets/element.png"
+    ],
+    "start": 1.3,
+    "hold": 0.9
+   }
+  ],
+  "cards": [
+   {
+    "media": "{GOLDEN}/assets/media_a.png",
+    "label": "Development",
+    "start": 1.3,
+    "hold": 0.9,
+    "font": "{GOLDEN}/selftest_font.ttf"
+   }
+  ],
+  "scenes": [
+   {
+    "preset": "tech_overview",
+    "widgets": [
+     {
+      "type": "title_block",
+      "title": "Tech Overview",
+      "subtitle": "Build. Ship. Scale.",
+      "font": "{GOLDEN}/selftest_font.ttf"
+     },
+     {
+      "type": "code_window",
+      "file": "main.py",
+      "font": "{GOLDEN}/selftest_font.ttf"
+     },
+     {
+      "type": "ring",
+      "icon": "chip",
+      "font": "{GOLDEN}/selftest_font.ttf"
+     },
+     {
+      "type": "badge",
+      "text": "Python",
+      "icon": "code",
+      "font": "{GOLDEN}/selftest_font.ttf"
+     },
+     {
+      "type": "bullet_list",
+      "items": [
+       "Frontend & Backend",
+       "Cloud & DevOps",
+       "AI & Automation"
+      ],
+      "font": "{GOLDEN}/selftest_font.ttf"
+     },
+     {
+      "type": "bar_chart",
+      "values": [
+       30,
+       55,
+       45,
+       80,
+       95
+      ],
+      "labels": [
+       "Jan",
+       "Feb",
+       "Mar",
+       "Apr",
+       "May"
+      ],
+      "font": "{GOLDEN}/selftest_font.ttf"
+     },
+     {
+      "type": "progress_list",
+      "rows": [
+       "code|Python|90",
+       "database|SQL|75",
+       "globe|Web|60"
+      ],
+      "font": "{GOLDEN}/selftest_font.ttf"
+     },
+     {
+      "type": "info_card",
+      "icon": "cloud",
+      "title": "Cloud Ready",
+      "subtitle": "Build • Test • Deploy",
+      "font": "{GOLDEN}/selftest_font.ttf"
+     }
+    ],
+    "start": 0.0,
+    "hold": 1.3,
+    "stagger": 0.05,
+    "anim_dur": 0.3
+   }
+  ],
+  "split": {
+   "on": true,
+   "media": "{GOLDEN}/assets/media_b.png",
+   "start": 1.3,
+   "hold": 0.9,
+   "font": "{GOLDEN}/selftest_font.ttf",
+   "labels": [
+    "01 | SPEAKER",
+    "02 | SCREEN"
+   ]
+  },
+  "broll": {
+   "on": true,
+   "media": "{GOLDEN}/assets/media_a.png",
+   "start": 2.2,
+   "hold": 0.8
+  }
+ },
+ "layers": [],
+ "captions": [
+  {
+   "srt": "{GOLDEN}/assets/en.srt",
+   "t4_style": "pill",
+   "ref": "canvas",
+   "font": "{GOLDEN}/selftest_font.ttf",
+   "size": 56,
+   "color": "#ffffff",
+   "hl_color": "#FFC21A",
+   "neon": "#19D3FF",
+   "keywords": "Ahmed",
+   "mode": "phrase",
+   "max_words": 8,
+   "anim": "fade",
+   "anim_dur": 0.25,
+   "y_pct": null
+  }
+ ],
+ "cards": [],
+ "texts": [],
+ "elements": [],
+ "video_layers": [],
+ "output": "{GOLDEN}/t4_reels_golden.mp4",
+ "preview": 3.0
+}
