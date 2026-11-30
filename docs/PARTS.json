@@ -1,0 +1,517 @@
+{
+ "protocol": "MT-3T v1 #0cca6058",
+ "parts": [
+  {
+   "id": "P00",
+   "title": "Install the MT-3T system (manual)",
+   "phase": 1,
+   "deps": []
+  },
+  {
+   "id": "P01",
+   "title": "Baseline audit & inventory",
+   "phase": 1,
+   "deps": [
+    "P00"
+   ]
+  },
+  {
+   "id": "P02",
+   "title": "Engine facade (no input)",
+   "phase": 1,
+   "deps": [
+    "P01"
+   ]
+  },
+  {
+   "id": "P03",
+   "title": "Events, progress, cancel",
+   "phase": 1,
+   "deps": [
+    "P02"
+   ]
+  },
+  {
+   "id": "P04",
+   "title": "Schema framework & migrations",
+   "phase": 1,
+   "deps": [
+    "P03"
+   ]
+  },
+  {
+   "id": "P05",
+   "title": "Schemas: Template 3 and 4",
+   "phase": 1,
+   "deps": [
+    "P04"
+   ]
+  },
+  {
+   "id": "P06",
+   "title": "Schemas: Template 1, 2 and saved styles",
+   "phase": 1,
+   "deps": [
+    "P05"
+   ]
+  },
+  {
+   "id": "P07",
+   "title": "Template manifests framework + T4",
+   "phase": 1,
+   "deps": [
+    "P06"
+   ]
+  },
+  {
+   "id": "P08",
+   "title": "Manifests: T3, T1, T2",
+   "phase": 1,
+   "deps": [
+    "P07"
+   ]
+  },
+  {
+   "id": "P09",
+   "title": "Media services (probe cache, proxy, thumbnails, waveform)",
+   "phase": 1,
+   "deps": [
+    "P03"
+   ]
+  },
+  {
+   "id": "P10",
+   "title": "Timeline export & preview cache",
+   "phase": 1,
+   "deps": [
+    "P03"
+   ]
+  },
+  {
+   "id": "P11",
+   "title": "JSON-RPC sidecar server",
+   "phase": 1,
+   "deps": [
+    "P10"
+   ]
+  },
+  {
+   "id": "P12A",
+   "title": "Desktop scaffold & tooling",
+   "phase": 2,
+   "deps": [
+    "P11"
+   ]
+  },
+  {
+   "id": "P12B",
+   "title": "Desktop app shell & i18n",
+   "phase": 2,
+   "deps": [
+    "P12A"
+   ]
+  },
+  {
+   "id": "P13",
+   "title": "Sidecar manager & typed RPC client",
+   "phase": 2,
+   "deps": [
+    "P12B"
+   ]
+  },
+  {
+   "id": "P14",
+   "title": "Project model & persistence",
+   "phase": 2,
+   "deps": [
+    "P13"
+   ]
+  },
+  {
+   "id": "P15",
+   "title": "Media bin",
+   "phase": 2,
+   "deps": [
+    "P14"
+   ]
+  },
+  {
+   "id": "P16",
+   "title": "Template picker & dynamic forms",
+   "phase": 2,
+   "deps": [
+    "P15",
+    "P08"
+   ]
+  },
+  {
+   "id": "P17",
+   "title": "TS animation port with parity",
+   "phase": 2,
+   "deps": [
+    "P10"
+   ]
+  },
+  {
+   "id": "P18A",
+   "title": "Preview compositor core",
+   "phase": 2,
+   "deps": [
+    "P17",
+    "P10"
+   ]
+  },
+  {
+   "id": "P18B",
+   "title": "Live preview player",
+   "phase": 2,
+   "deps": [
+    "P18A",
+    "P15"
+   ]
+  },
+  {
+   "id": "P19",
+   "title": "Timeline UI v1 (module lanes)",
+   "phase": 2,
+   "deps": [
+    "P18B"
+   ]
+  },
+  {
+   "id": "P20",
+   "title": "Captions panel",
+   "phase": 2,
+   "deps": [
+    "P19"
+   ]
+  },
+  {
+   "id": "P21",
+   "title": "Export presets & hardware encoders (engine)",
+   "phase": 2,
+   "deps": [
+    "P11"
+   ]
+  },
+  {
+   "id": "P22",
+   "title": "Render queue & export dialog",
+   "phase": 2,
+   "deps": [
+    "P21",
+    "P19"
+   ]
+  },
+  {
+   "id": "P23A",
+   "title": "Packaged engine sidecar (Windows)",
+   "phase": 2,
+   "deps": [
+    "P22"
+   ]
+  },
+  {
+   "id": "P23B",
+   "title": "Windows installer",
+   "phase": 2,
+   "deps": [
+    "P23A"
+   ]
+  },
+  {
+   "id": "P24",
+   "title": "Transcription engine (Whisper)",
+   "phase": 3,
+   "deps": [
+    "P11"
+   ]
+  },
+  {
+   "id": "P25",
+   "title": "Word-level karaoke captions",
+   "phase": 3,
+   "deps": [
+    "P24"
+   ]
+  },
+  {
+   "id": "P26",
+   "title": "Desktop: auto-captions flow",
+   "phase": 3,
+   "deps": [
+    "P25",
+    "P20"
+   ]
+  },
+  {
+   "id": "P27",
+   "title": "EDL model & timing remap",
+   "phase": 3,
+   "deps": [
+    "P11"
+   ]
+  },
+  {
+   "id": "P28A",
+   "title": "EDL in the ffmpeg command",
+   "phase": 3,
+   "deps": [
+    "P27"
+   ]
+  },
+  {
+   "id": "P28B",
+   "title": "EDL timing remap for overlays",
+   "phase": 3,
+   "deps": [
+    "P28A"
+   ]
+  },
+  {
+   "id": "P29",
+   "title": "Silence & filler detection",
+   "phase": 3,
+   "deps": [
+    "P28B",
+    "P24"
+   ]
+  },
+  {
+   "id": "P30",
+   "title": "Desktop: transcript editing & cut review",
+   "phase": 3,
+   "deps": [
+    "P29",
+    "P26",
+    "P19"
+   ]
+  },
+  {
+   "id": "P31",
+   "title": "Auto-reframe (face tracking)",
+   "phase": 3,
+   "deps": [
+    "P28B"
+   ]
+  },
+  {
+   "id": "P32",
+   "title": "Auto punch-in zoom",
+   "phase": 3,
+   "deps": [
+    "P31",
+    "P25"
+   ]
+  },
+  {
+   "id": "P33",
+   "title": "Audio chain (engine)",
+   "phase": 3,
+   "deps": [
+    "P28B"
+   ]
+  },
+  {
+   "id": "P34",
+   "title": "Desktop: audio & AI tools panels",
+   "phase": 3,
+   "deps": [
+    "P33",
+    "P32",
+    "P31",
+    "P30"
+   ]
+  },
+  {
+   "id": "P35",
+   "title": "B-roll suggester (engine)",
+   "phase": 3,
+   "deps": [
+    "P24"
+   ]
+  },
+  {
+   "id": "P36",
+   "title": "Desktop: B-roll panel",
+   "phase": 3,
+   "deps": [
+    "P35",
+    "P19"
+   ]
+  },
+  {
+   "id": "P37",
+   "title": "Timeline model v2",
+   "phase": 4,
+   "deps": [
+    "P28B"
+   ]
+  },
+  {
+   "id": "P38",
+   "title": "Multi-clip render graph",
+   "phase": 4,
+   "deps": [
+    "P37"
+   ]
+  },
+  {
+   "id": "P39",
+   "title": "Transitions",
+   "phase": 4,
+   "deps": [
+    "P38"
+   ]
+  },
+  {
+   "id": "P40",
+   "title": "Speed, ramps, freeze, reverse",
+   "phase": 4,
+   "deps": [
+    "P38"
+   ]
+  },
+  {
+   "id": "P41",
+   "title": "Color & stabilization",
+   "phase": 4,
+   "deps": [
+    "P38"
+   ]
+  },
+  {
+   "id": "P42",
+   "title": "Keyframe engine",
+   "phase": 4,
+   "deps": [
+    "P38"
+   ]
+  },
+  {
+   "id": "P43A",
+   "title": "Timeline operations in TS with parity",
+   "phase": 4,
+   "deps": [
+    "P37",
+    "P14"
+   ]
+  },
+  {
+   "id": "P43B",
+   "title": "Desktop: multi-track timeline UI",
+   "phase": 4,
+   "deps": [
+    "P43A",
+    "P42",
+    "P38",
+    "P30"
+   ]
+  },
+  {
+   "id": "P44",
+   "title": "Desktop: inspectors (keyframes, transitions, speed, colour)",
+   "phase": 4,
+   "deps": [
+    "P43B",
+    "P41",
+    "P40",
+    "P39"
+   ]
+  },
+  {
+   "id": "P45A",
+   "title": "Render server: accounts, projects, assets",
+   "phase": 5,
+   "deps": [
+    "P11"
+   ]
+  },
+  {
+   "id": "P45B",
+   "title": "Render server: jobs and worker",
+   "phase": 5,
+   "deps": [
+    "P45A",
+    "P11"
+   ]
+  },
+  {
+   "id": "P46",
+   "title": "Server hardening & deploy",
+   "phase": 5,
+   "deps": [
+    "P45B"
+   ]
+  },
+  {
+   "id": "P47",
+   "title": "Mobile skeleton (Flutter)",
+   "phase": 5,
+   "deps": [
+    "P45B"
+   ]
+  },
+  {
+   "id": "P48",
+   "title": "Mobile: import/record & upload",
+   "phase": 5,
+   "deps": [
+    "P47"
+   ]
+  },
+  {
+   "id": "P49",
+   "title": "Mobile: preview & auto-captions",
+   "phase": 5,
+   "deps": [
+    "P48",
+    "P24"
+   ]
+  },
+  {
+   "id": "P50",
+   "title": "Mobile: render, download, share",
+   "phase": 5,
+   "deps": [
+    "P49"
+   ]
+  },
+  {
+   "id": "P51",
+   "title": "Project sync (desktop, server, mobile)",
+   "phase": 5,
+   "deps": [
+    "P50",
+    "P22"
+   ]
+  },
+  {
+   "id": "P52",
+   "title": "Template packs & Brand Kit",
+   "phase": 6,
+   "deps": [
+    "P44",
+    "P08"
+   ]
+  },
+  {
+   "id": "P53",
+   "title": "Settings, updates, diagnostics",
+   "phase": 6,
+   "deps": [
+    "P23B",
+    "P52"
+   ]
+  },
+  {
+   "id": "P54",
+   "title": "E2E QA, docs, release",
+   "phase": 6,
+   "deps": [
+    "P53",
+    "P51"
+   ]
+  }
+ ]
+}
