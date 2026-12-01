@@ -41,6 +41,124 @@ def selftest_check(name):
     return deco
 
 
+@selftest_check("P05: schemas for Template 3 and 4")
+def _selftest_p05(rec, quiet, feed, A, tmp):
+    from mt.engine import schema as _sc
+    from mt.templates.t3.static import DEFAULTS as _D3, t3_cfg
+    from mt.templates.t4.cfg import T4_DEFAULTS as _D4, t4_cfg
+
+    def job(tid, key, val):
+        return {"template_id": tid, "canvas": [1080, 1920], "output": "o.mp4", key: val}
+
+    def issues(tid, key, val):
+        return _sc.validate_job(job(tid, key, val))
+
+    def has(iss, path, code):
+        return any(i.path == path and i.code == code and i.severity == "warning" for i in iss)
+
+    def check(name, fn):
+        try:
+            ok, info = fn()
+            rec(name, "PASS" if ok else "FAIL", info)
+        except BaseException as e:
+            rec(name, "FAIL", repr(e))
+
+    def t3_01():
+        iss = issues(3, "t3", t3_cfg({}))
+        return iss == [], str(iss)
+
+    def t4_01():
+        iss = issues(5, "t4", t4_cfg({}))
+        return iss == [], str(iss)
+
+    def defaults():
+        full3 = t3_cfg({"frame_style": "straight", "frame_skew": 0.5, "cards": [{"media": "a.png", "slot": 2, "start": 1}],
+                        "chapters": [{"start": 1, "label": "A"}], "outro": {"on": True, "next_number": "7"},
+                        "split": {"on": True, "segments": [{"start": 1, "hold": 2, "mode": "fit"}]}})
+        full4 = t4_cfg({"canvas_mode": "youtube", "fit": "fit", "backdrop": {"type": "blur", "value": "#abc", "strength": 3},
+                        "frame": {"on": True}, "tiles": [{"images": ["a.png"], "start": 1}]})
+        bad = [n for n, tid, key, v in (("DEFAULTS(t3)", 3, "t3", _D3), ("T4_DEFAULTS", 5, "t4", _D4),
+                                        ("t3_cfg idempotent", 3, "t3", t3_cfg(t3_cfg({}))), ("t3 full", 3, "t3", full3),
+                                        ("t4 full", 5, "t4", full4), ("t4_cfg idempotent", 5, "t4", t4_cfg(t4_cfg({}))))
+               if issues(tid, key, v)]
+        return bad == [], str(bad)
+
+    def enum():
+        a = issues(3, "t3", {"frame_style": "weird", "strip": {"set_trans": "zoom"}, "panel": {"reveal": "x"}})
+        b = issues(5, "t4", {"fit": "zoom", "backdrop": {"type": "x"}, "nameplate": {"style": "tag_z"}})
+        ok = (has(a, "t3.frame_style", "UNKNOWN_ENUM") and has(a, "t3.strip.set_trans", "UNKNOWN_ENUM")
+              and has(a, "t3.panel.reveal", "UNKNOWN_ENUM") and has(b, "t4.fit", "UNKNOWN_ENUM")
+              and has(b, "t4.backdrop.type", "UNKNOWN_ENUM") and has(b, "t4.nameplate.style", "UNKNOWN_ENUM"))
+        return ok, str(a + b)
+
+    def rng():
+        a = issues(3, "t3", {"frame_skew": 9, "card_rot": -40})
+        b = issues(5, "t4", {"backdrop": {"strength": 99}, "reframe": {"scale": 5}})
+        c = issues(3, "t3", {"frame_skew": True})
+        ok = (has(a, "t3.frame_skew", "OUT_OF_RANGE") and has(a, "t3.card_rot", "OUT_OF_RANGE")
+              and has(b, "t4.backdrop.strength", "OUT_OF_RANGE") and has(b, "t4.reframe.scale", "OUT_OF_RANGE")
+              and has(c, "t3.frame_skew", "WRONG_TYPE"))
+        return ok, str(a + b + c)
+
+    def timing():
+        t3_ok = issues(3, "t3", {"split": {"segments": [{"start": 1, "hold": 2}, {"trigger": "x", "end": 5}]},
+                                 "chapters": [{"start": 1}, {"trigger": "hi", "end": 4}]})
+        t4_ok = issues(5, "t4", {"nameplate": {"start": 1, "end": "0:45"}, "broll": {"trigger": "x", "hold": "3s"},
+                                 "tiles": [{"trigger": "a", "hold": "3s"}]})
+        t3_bad = issues(3, "t3", {"split": {"segments": [{"start": "abc"}]}})
+        t4_bad = issues(5, "t4", {"nameplate": {"start": "1"}})
+        ok = (t3_ok == [] and t4_ok == [] and has(t3_bad, "t3.split.segments[0].start", "WRONG_TYPE")
+              and has(t4_bad, "t4.nameplate.start", "WRONG_TYPE"))
+        return ok, str(t3_ok + t4_ok + t3_bad + t4_bad)
+
+    def warn():
+        raw3 = {"frame_style": "weird", "frame_skew": "junk", "card_rot": 99}
+        raw4 = {"fit": "zoom", "backdrop": {"strength": 99}}
+        n3, n4 = issues(3, "t3", t3_cfg(raw3)), issues(5, "t4", t4_cfg(raw4))
+        r3, r4 = issues(3, "t3", raw3), issues(5, "t4", raw4)
+        non_obj = issues(3, "t3", ["x"])
+        ok = (n3 == [] and n4 == [] and len(r3) >= 3 and len(r4) >= 2
+              and all(i.severity == "warning" for i in r3 + r4 + non_obj) and has(non_obj, "t3", "WRONG_TYPE"))
+        return ok, str(r3 + r4)
+
+    def golden():
+        files = sorted(BASE.glob("selftest_golden*/*_job*.json"))
+        bad = []
+        for p in files:
+            try:
+                j = _sc.migrate(json.loads(p.read_text(encoding="utf-8-sig")))
+            except (OSError, ValueError) as e:
+                bad.append((p.name, repr(e)))
+                continue
+            e = [i for i in _sc.validate_job(j) if i.severity == "error"]
+            if e:
+                bad.append((p.name, str(e[:3])))
+        return bad == [], f"{len(files)} job(s) checked; {bad}"
+
+    def compat():
+        base = {"canvas": [1080, 1920], "output": "o.mp4"}
+        errs = lambda c: [i for i in _sc.validate_job(c) if i.severity == "error"]
+        junk3, junk4 = {"frame_style": "x", "frame_skew": 99}, {"fit": "z"}
+        ok = (errs(base) == [] and _sc.validate_job(dict(base, template_id=2, t3=junk3, t4=junk4)) == []
+              and _sc.validate_job(dict(base, template_id=4, t4=junk4)) == []
+              and _sc.validate_job(dict(base, template_id=3)) == [] and _sc.validate_job(dict(base, template_id=3, t3=None)) == []
+              and _sc.validate_job(dict(base, template_id=True, t3=junk3)) == []
+              and _sc.validate_job(dict(base, template_id=[3], t3=junk3)) == []
+              and _sc.validate_job(dict(base, template_id="3", t3=junk3)) == []
+              and errs(dict(base, template_id=3, t3=junk3)) == [] and errs(dict(base, template_id=5, t4="x")) == [])
+        return ok, ""
+
+    check("P05-T3-01 t3_cfg({}) validates", t3_01)
+    check("P05-T4-01 t4_cfg({}) validates", t4_01)
+    check("P05-DEFAULTS-01 defaults satisfy schema", defaults)
+    check("P05-ENUM-01 unknown enum -> UNKNOWN_ENUM", enum)
+    check("P05-RANGE-01 out-of-range reported", rng)
+    check("P05-TIMING-01 start|trigger, end|hold", timing)
+    check("P05-WARN-01 normaliser junk -> warnings", warn)
+    check("P05-GOLDEN-01 golden jobs validate", golden)
+    check("P05-COMPAT-01 T1/T2 and legacy unchanged", compat)
+
+
 @selftest_check("P04: schema, migrations, versioning")
 def _selftest_p04(rec, quiet, feed, A, tmp):
     import copy

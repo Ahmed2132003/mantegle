@@ -1,0 +1,181 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Template 4 config (cfg[\"t4\"])",
+  "description": "Raw or normalised cfg['t4'] (ARCHITECTURE s15). Permissive: module dicts keep extra keys. Issues against this schema are reported as warnings because t4_cfg tolerates every value.",
+  "type": "object",
+  "additionalProperties": true,
+  "definitions": {
+    "timing": {
+      "type": "object",
+      "properties": {
+        "start": {"type": ["number", "null"]},
+        "trigger": {"type": "string"},
+        "end": {"type": ["number", "string", "null"]},
+        "hold": {"type": ["number", "string", "null"]}
+      }
+    },
+    "seg": {"type": ["number", "string", "null"]},
+    "xy": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}
+  },
+  "properties": {
+    "canvas_mode": {"enum": ["auto", "reels", "youtube"]},
+    "fit": {"enum": ["fill", "fit"]},
+    "backdrop": {
+      "type": "object",
+      "properties": {
+        "type": {"enum": ["color", "image", "blur"]},
+        "value": {"type": "string", "pattern": "^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$"},
+        "path": {"type": "string"},
+        "strength": {"type": "integer", "minimum": 1, "maximum": 10}
+      }
+    },
+    "frame": {
+      "type": "object",
+      "properties": {
+        "on": {"type": "boolean"},
+        "text": {"type": "string"},
+        "color": {"type": "string"},
+        "icon": {"type": "string"},
+        "show_ticks": {"type": "boolean"},
+        "font": {"type": "string"}
+      }
+    },
+    "nameplate": {
+      "type": "object",
+      "allOf": [{"$ref": "#/definitions/timing"}],
+      "properties": {
+        "on": {"type": "boolean"},
+        "style": {"enum": ["tag_a", "tag_b"]},
+        "name": {"type": "string"},
+        "role": {"type": "string"},
+        "icon": {"type": "string"},
+        "color": {"type": "string"},
+        "anchor": {"type": "string"},
+        "inset_x": {"type": "number"},
+        "inset_y": {"type": "number"},
+        "anim": {"type": "string"},
+        "anim_dur": {"type": "number", "minimum": 0},
+        "font": {"type": "string"}
+      }
+    },
+    "corner_list": {
+      "type": "object",
+      "allOf": [{"$ref": "#/definitions/timing"}],
+      "properties": {
+        "on": {"type": "boolean"},
+        "color": {"type": "string"},
+        "icon": {"type": "string"},
+        "icon_anchor": {"type": "string"},
+        "anchor": {"type": "string"},
+        "rows": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "properties": {"icon": {"type": "string"}, "text": {"type": "string"}}
+          }
+        },
+        "size": {"type": "number", "minimum": 0},
+        "anim": {"type": "string"},
+        "font": {"type": "string"}
+      }
+    },
+    "tiles": {
+      "type": ["object", "array"],
+      "properties": {"on": {"type": "boolean"}},
+      "items": {
+        "type": "object",
+        "allOf": [{"$ref": "#/definitions/timing"}],
+        "properties": {
+          "images": {"type": "array", "maxItems": 12, "items": {"type": "string"}},
+          "cols": {"type": "integer", "minimum": 1},
+          "gap": {"type": "number", "minimum": 0},
+          "size": {"type": "number", "minimum": 0},
+          "anchor": {"type": "string"},
+          "xy": {"$ref": "#/definitions/xy"},
+          "connector": {"type": "object"},
+          "anim": {"enum": ["pop", "fade", "none"]},
+          "stagger": {"type": "number", "minimum": 0}
+        }
+      }
+    },
+    "cards": {
+      "type": ["object", "array"],
+      "properties": {"on": {"type": "boolean"}},
+      "items": {
+        "type": "object",
+        "allOf": [{"$ref": "#/definitions/timing"}],
+        "properties": {
+          "media": {"type": "string"},
+          "seg_start": {"$ref": "#/definitions/seg"},
+          "seg_end": {"$ref": "#/definitions/seg"},
+          "label": {"type": ["string", "object"]},
+          "anchor": {"type": "string"},
+          "xy": {"$ref": "#/definitions/xy"},
+          "width": {"type": "number", "minimum": 0},
+          "height": {"type": "number", "minimum": 0},
+          "color": {"type": "string"},
+          "connector": {"type": "object"},
+          "anim": {"type": "string"},
+          "font": {"type": "string"}
+        }
+      }
+    },
+    "scenes": {
+      "type": ["object", "array"],
+      "properties": {"on": {"type": "boolean"}},
+      "items": {
+        "type": "object",
+        "allOf": [{"$ref": "#/definitions/timing"}],
+        "properties": {
+          "preset": {"enum": ["web_dev", "tech_overview"]},
+          "widgets": {"type": "array", "items": {"type": "object"}},
+          "anim": {"type": "string"},
+          "anim_dur": {"type": "number", "minimum": 0},
+          "stagger": {"type": "number", "minimum": 0}
+        }
+      }
+    },
+    "split": {
+      "type": "object",
+      "allOf": [{"$ref": "#/definitions/timing"}],
+      "properties": {
+        "on": {"type": "boolean"},
+        "media": {"type": "string"},
+        "angle": {"type": "number"},
+        "side": {"enum": ["auto", "bottom", "top", "left", "right"]},
+        "labels": {"type": "array", "maxItems": 2, "items": {"type": "string"}},
+        "color": {"type": "string"},
+        "seam_width": {"type": "number", "minimum": 0},
+        "wipe": {"type": "number", "minimum": 0},
+        "seg_start": {"$ref": "#/definitions/seg"},
+        "seg_end": {"$ref": "#/definitions/seg"},
+        "font": {"type": "string"}
+      }
+    },
+    "reframe": {
+      "type": "object",
+      "properties": {
+        "on": {"type": "boolean"},
+        "focus_x": {"type": "number"},
+        "focus_y": {"type": "number"},
+        "scale": {"type": "number", "minimum": 1, "maximum": 3}
+      }
+    },
+    "broll": {
+      "type": "object",
+      "allOf": [{"$ref": "#/definitions/timing"}],
+      "properties": {
+        "on": {"type": "boolean"},
+        "media": {"type": "string"},
+        "anim": {"enum": ["fade", "wipe", "none"]},
+        "anim_dur": {"type": "number", "minimum": 0},
+        "angle": {"type": "number"},
+        "seg_start": {"$ref": "#/definitions/seg"},
+        "seg_end": {"$ref": "#/definitions/seg"},
+        "color": {"type": "string"},
+        "stripe_color": {"type": "string"}
+      }
+    }
+  }
+}

@@ -14,6 +14,10 @@ REQUIRED_KEYS = ("canvas", "output")
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schema" / "job.schema.json"
 MIGRATIONS = {}          # from_version -> fn(cfg) that edits cfg in place; migrate() bumps schema_version afterwards
 _SCHEMA_CACHE = []
+TEMPLATE_SCHEMAS = {3: ("t3", "t3.schema.json"), 5: ("t4", "t4.schema.json")}     # template_id -> (cfg key, schema file)
+_TEMPLATE_CACHE = {}
+_CODES = {"type": "WRONG_TYPE", "enum": "UNKNOWN_ENUM", "required": "MISSING_KEY", "minimum": "OUT_OF_RANGE",
+          "maximum": "OUT_OF_RANGE", "exclusiveMinimum": "OUT_OF_RANGE", "exclusiveMaximum": "OUT_OF_RANGE"}
 
 
 class Issue(NamedTuple):
@@ -104,7 +108,33 @@ def _validate(cfg):
             continue
         msg = err.message if len(err.message) <= 200 else err.message[:197] + "..."
         issues.append(Issue(_path(err.absolute_path), {"type": "WRONG_TYPE"}.get(err.validator, "INVALID_VALUE"), msg))
-    return issues
+    return issues + _template_issues(cfg, jsonschema)
+
+
+def _template_issues(cfg, jsonschema):
+    """Issues for cfg["t3"] (template_id 3) / cfg["t4"] (template_id 5). Always warnings: the normalisers t3_cfg / t4_cfg accept
+    every value (junk falls back to defaults), so a finding here never blocks a job. Codes: UNKNOWN_ENUM, OUT_OF_RANGE,
+    WRONG_TYPE, MISSING_KEY, INVALID_VALUE, SCHEMA_UNAVAILABLE."""
+    tid = cfg.get("template_id")
+    spec = TEMPLATE_SCHEMAS.get(tid) if isinstance(tid, int) and not isinstance(tid, bool) else None
+    if spec is None or cfg.get(spec[0]) is None:
+        return []
+    key, fname = spec
+    sub = cfg[key]
+    try:
+        if fname not in _TEMPLATE_CACHE:
+            _TEMPLATE_CACHE[fname] = json.loads((SCHEMA_PATH.parent / fname).read_text(encoding="utf-8"))
+        validator = jsonschema.Draft7Validator(_TEMPLATE_CACHE[fname])
+    except (OSError, ValueError) as e:
+        return [Issue(key, "SCHEMA_UNAVAILABLE", f"cannot load {fname}: {e}", "warning")]
+    if not isinstance(sub, dict):
+        return [Issue(key, "WRONG_TYPE", f"{key} must be an object, got {type(sub).__name__}", "warning")]
+    out = []
+    for err in sorted(validator.iter_errors(sub), key=lambda e: _path(e.absolute_path)):
+        msg = err.message if len(err.message) <= 200 else err.message[:197] + "..."
+        out.append(Issue(_path((key,) + tuple(err.absolute_path)), _CODES.get(err.validator, "INVALID_VALUE"), msg,
+                         "warning"))
+    return out
 
 
 def validate_job(cfg):

@@ -1,0 +1,186 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Template 3 config (cfg[\"t3\"])",
+  "description": "Raw or normalised cfg['t3'] (ARCHITECTURE s14). Permissive: unknown keys accepted. Issues against this schema are reported as warnings because t3_cfg tolerates every value.",
+  "type": "object",
+  "additionalProperties": true,
+  "definitions": {
+    "timing": {
+      "type": "object",
+      "properties": {
+        "start": {"type": ["number", "null"]},
+        "trigger": {"type": "string"},
+        "end": {"type": ["number", "null"]},
+        "hold": {"type": ["number", "null"]}
+      }
+    },
+    "strs3": {"type": "array", "maxItems": 3, "items": {"type": "string"}}
+  },
+  "properties": {
+    "accent": {"type": "string"},
+    "show_bg": {"type": "boolean"},
+    "watermark": {"type": "boolean"},
+    "show_header": {"type": "boolean"},
+    "show_footer": {"type": "boolean"},
+    "name1": {"type": "string"},
+    "name2": {"type": "string"},
+    "roles": {"$ref": "#/definitions/strs3"},
+    "tagline": {"type": "string"},
+    "footer": {"type": "string"},
+    "signature": {"type": "string"},
+    "frame_style": {"enum": ["skewed", "straight"]},
+    "frame_skew": {"type": "number", "minimum": 0, "maximum": 1.5},
+    "video_fit": {"enum": ["fill", "fit"]},
+    "show_headline": {"type": "boolean"},
+    "headline": {"$ref": "#/definitions/strs3"},
+    "headline_colors": {"$ref": "#/definitions/strs3"},
+    "headline_underline": {"type": "boolean"},
+    "tag_lines": {"$ref": "#/definitions/strs3"},
+    "fonts": {"type": "object", "additionalProperties": {"type": "string"}},
+    "chapters_on": {"type": "boolean"},
+    "chapters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "allOf": [{"$ref": "#/definitions/timing"}],
+        "properties": {
+          "label": {"type": "string"},
+          "num": {"type": "string"},
+          "anim": {"type": "string"},
+          "anim_dur": {"type": "number", "minimum": 0}
+        }
+      }
+    },
+    "chapter_anim": {"type": "string"},
+    "chapter_anim_dur": {"type": "number", "minimum": 0.05},
+    "cards_on": {"type": "boolean"},
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["media"],
+        "allOf": [{"$ref": "#/definitions/timing"}],
+        "properties": {
+          "media": {"type": "string"},
+          "label": {"type": "string"},
+          "slot": {"enum": [1, 2, 3]},
+          "hold": {"type": ["number", "null"], "minimum": 0.3}
+        }
+      }
+    },
+    "card_rot": {"type": "number", "minimum": -15, "maximum": 15},
+    "card_skew": {"type": "number", "minimum": 0, "maximum": 0.12},
+    "card_anim_dur": {"type": "number", "minimum": 0.1, "maximum": 3},
+    "layout": {
+      "type": "object",
+      "properties": {
+        "on": {"type": "boolean"},
+        "mode": {"enum": ["auto", "manual"]},
+        "start": {"type": "string"},
+        "trans": {"type": "number", "minimum": 0.1, "maximum": 3},
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "at": {"type": ["number", "null"], "minimum": 0},
+              "time": {"type": ["number", "null"], "minimum": 0},
+              "trigger": {"type": "string"},
+              "state": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "strip": {
+      "type": "object",
+      "properties": {
+        "on": {"type": "boolean"},
+        "stagger": {"type": "number", "minimum": 0, "maximum": 1.5},
+        "anim_dur": {"type": "number", "minimum": 0.1, "maximum": 2},
+        "slant": {"type": "number", "minimum": 0, "maximum": 10},
+        "anim": {"type": "string"},
+        "set_trans": {"enum": ["slide", "fade"]},
+        "fit": {"enum": ["contain", "cover"]},
+        "sets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "allOf": [{"$ref": "#/definitions/timing"}],
+            "properties": {
+              "hold": {"type": ["number", "null"], "minimum": 0.5},
+              "tiles": {"type": "array", "items": {"type": "object"}}
+            }
+          }
+        }
+      }
+    },
+    "panel": {
+      "type": "object",
+      "allOf": [{"$ref": "#/definitions/timing"}],
+      "properties": {
+        "on": {"type": "boolean"},
+        "left_title": {"type": "string"},
+        "right_title": {"type": "string"},
+        "stagger": {"type": "number", "minimum": 0, "maximum": 3},
+        "anim_dur": {"type": "number", "minimum": 0.1, "maximum": 2},
+        "anim": {"type": "string"},
+        "reveal": {"enum": ["stagger", "trigger", "all"]},
+        "thumbs": {"type": "array", "items": {"type": "object"}},
+        "rows": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "properties": {"text": {"type": "string"}, "trigger": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "slot": {
+      "type": "object",
+      "properties": {
+        "on": {"type": "boolean"},
+        "title": {"type": "string"},
+        "icon": {"type": "string"},
+        "anim": {"type": "string"},
+        "anim_dur": {"type": "number", "minimum": 0.1, "maximum": 1.5},
+        "blocks": {"type": "array", "maxItems": 8, "items": {"type": "object"}}
+      }
+    },
+    "split": {
+      "type": "object",
+      "properties": {
+        "on": {"type": "boolean"},
+        "merge": {"type": "number", "minimum": 0, "maximum": 5},
+        "segments": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "allOf": [{"$ref": "#/definitions/timing"}],
+            "properties": {
+              "start": {"type": ["number", "null"], "minimum": 0},
+              "hold": {"type": ["number", "null"], "exclusiveMinimum": 0},
+              "media": {"type": "string"},
+              "mode": {"enum": ["fill", "fit"]}
+            }
+          }
+        }
+      }
+    },
+    "outro": {
+      "type": "object",
+      "properties": {
+        "on": {"type": "boolean"},
+        "start": {"type": ["number", "null"]},
+        "end": {"type": ["number", "null"]},
+        "title_ar": {"type": "string"},
+        "title_en": {"type": "string"},
+        "next_number": {"type": ["string", "integer"], "maxLength": 3},
+        "anim": {"type": "string"},
+        "anim_dur": {"type": "number", "minimum": 0.1, "maximum": 2}
+      }
+    }
+  }
+}
