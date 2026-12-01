@@ -142,9 +142,8 @@ def _selftest_p05(rec, quiet, feed, A, tmp):
         ok = (errs(base) == [] and _sc.validate_job(dict(base, template_id=2, t3=junk3, t4=junk4)) == []
               and _sc.validate_job(dict(base, template_id=4, t4=junk4)) == []
               and _sc.validate_job(dict(base, template_id=3)) == [] and _sc.validate_job(dict(base, template_id=3, t3=None)) == []
-              and _sc.validate_job(dict(base, template_id=True, t3=junk3)) == []
-              and _sc.validate_job(dict(base, template_id=[3], t3=junk3)) == []
-              and _sc.validate_job(dict(base, template_id="3", t3=junk3)) == []
+              and all(not i.path.startswith("t3") for tid in (True, [3], "3")        # bad template_id: P04's own template_id issue only, no t3 findings
+                      for i in _sc.validate_job(dict(base, template_id=tid, t3=junk3)))
               and errs(dict(base, template_id=3, t3=junk3)) == [] and errs(dict(base, template_id=5, t4="x")) == [])
         return ok, ""
 
