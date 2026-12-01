@@ -149,6 +149,17 @@ def list_templates(include_saved=False):
     return out + _saved_entries() if include_saved else out
 
 
+def get_manifest(template_id):
+    """The form manifest (dict, format: see mt.engine.manifest) of a template: get_manifest(5) = Template 4. A fresh dict on every call.
+    Raises EngineError: MANIFEST_UNKNOWN_TEMPLATE (no manifest for that id; never another template's), MANIFEST_MISSING,
+    MANIFEST_UNREADABLE or MANIFEST_INVALID (details['issues'] lists the problems)."""
+    from mt.engine import manifest as _mf
+    try:
+        return _mf.load_manifest(template_id)
+    except _mf.ManifestError as e:
+        raise EngineError(e.code, e.message, e.details) from None
+
+
 def _saved_entries():
     from mt import ask as _ask
     from mt.engine import schema as _schema

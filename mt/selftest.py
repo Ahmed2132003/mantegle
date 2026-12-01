@@ -41,6 +41,12 @@ def selftest_check(name):
     return deco
 
 
+@selftest_check("P07: template manifests (framework + T4)")
+def _selftest_p07(rec, quiet, feed, A, tmp):
+    from mt.engine.manifest_selftest import run_p07
+    run_p07(rec)
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc
