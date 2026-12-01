@@ -41,6 +41,60 @@ def selftest_check(name):
     return deco
 
 
+@selftest_check("ENG-1: engine facade")
+def _selftest_eng1(rec, quiet, feed, A, tmp):
+    from mt.common import ask as _ask
+    from mt.engine import EngineError
+    from mt.engine import api as _api
+    gskip = _st_golden_status()
+    out, ref = tmp / "eng1.mp4", tmp / "eng1_ref.mp4"
+    try:
+        quiet(_api.render_job, _st_job(A, 1, out))
+        quiet(render, _st_job(A, 1, ref))
+        w, h, dur, aud = _st_info(out) if out.is_file() else (0, 0, 0, False)
+        rw, rh, rdur, raud = _st_info(ref) if ref.is_file() else (-1, -1, -1, None)
+        ok = out.is_file() and (w, h, aud) == (rw, rh, raud) and abs(dur - rdur) < 0.05
+        rec("ENG-1a facade render_job", "PASS" if ok else "FAIL", f"{w}x{h} {dur:.2f}s audio={aud} (direct render {rdur:.2f}s)")
+    except BaseException as e:
+        rec("ENG-1a facade render_job", "FAIL", repr(e))
+    if gskip:
+        rec("ENG-1b facade render vs golden", "SKIP", gskip)
+    elif not out.is_file():
+        rec("ENG-1b facade render vs golden", "FAIL", "no render to compare")
+    else:
+        diffs = _st_frame_diffs(out, tmp, "eng1")
+        rec("ENG-1b facade render vs golden", "PASS" if max(diffs) < 1.0 else "FAIL",
+            "diff @0.5/1.5/2.5 = " + " / ".join(f"{x:.3f}" for x in diffs))
+    try:
+        png = tmp / "eng1_still.png"
+        res = quiet(_api.render_still, _st_job(A, 1, tmp / "eng1_x.mp4"), 0.5, str(png))
+        ok = png.is_file() and Image.open(png).size == (1080, 1920) and str(res) == str(png)
+        rec("ENG-1c facade render_still", "PASS" if ok else "FAIL", f"{Image.open(png).size if png.is_file() else None}")
+    except BaseException as e:
+        rec("ENG-1c facade render_still", "FAIL", repr(e))
+    try:
+        ids = [t["id"] for t in _api.list_templates()]
+        rec("ENG-1d list_templates ids", "PASS" if ids == [1, 2, 3, 4, 5] else "FAIL", f"ids={ids}")
+    except BaseException as e:
+        rec("ENG-1d list_templates ids", "FAIL", repr(e))
+    try:
+        got = None
+        try:
+            _api._guarded("RENDER_FAILED", _ask, "Name")
+        except EngineError as e:
+            got = e.code
+        miss = None
+        try:
+            _api.load_job(str(tmp / "no_such_job.json"))
+        except EngineError as e:
+            miss = e.code
+        loaded = _api.load_job({"template_id": 1})
+        ok = got == "PROMPT_IN_ENGINE" and miss == "JOB_NOT_FOUND" and loaded == {"template_id": 1}
+        rec("ENG-1e prompt guard + load_job errors", "PASS" if ok else "FAIL", f"prompt->{got} missing->{miss}")
+    except BaseException as e:
+        rec("ENG-1e prompt guard + load_job errors", "FAIL", repr(e))
+
+
 def _entry_doc():
     import ast
     return ast.get_docstring(ast.parse(_SCRIPT.read_text(encoding="utf-8")))

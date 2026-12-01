@@ -1,0 +1,119 @@
+"""mt.engine.api - clean programmatic API around the existing engine (P02).
+
+Thin wrappers only: every call delegates to the existing functions (mt.render._load_job / render / render_still,
+mt.common.probe, mt.common.TEMPLATE_REGISTRY). While an engine call runs, builtins.input is replaced so that any
+interactive prompt reached directly or indirectly (mt.common.ask / yn / ...) raises EngineError("PROMPT_IN_ENGINE").
+on_event / cancel are accepted in the public signature of render_job but are NOT used yet (P03)."""
+import builtins
+import contextlib
+import copy
+import os
+from pathlib import Path
+
+from mt import common as _common
+from mt import render as _r
+from mt import templates as _templates  # noqa: F401  (importing mt.templates fills TEMPLATE_REGISTRY)
+
+
+class EngineError(Exception):
+    """Engine failure with a stable machine code, a human message and a details dict (JSON-friendly values)."""
+
+    def __init__(self, code, message=None, details=None):
+        self.code = str(code)
+        self.message = str(message) if message not in (None, "") else self.code
+        self.details = dict(details) if details else {}
+        super().__init__(self.code, self.message, self.details)
+
+    def __str__(self):
+        return f"{self.code}: {self.message}"
+
+
+@contextlib.contextmanager
+def _no_prompts():
+    saved = builtins.input
+
+    def _blocked(*args, **kwargs):
+        raise EngineError("PROMPT_IN_ENGINE", "an interactive prompt was reached inside an engine call",
+                          {"prompt": str(args[0]) if args else ""})
+    builtins.input = _blocked
+    try:
+        yield
+    finally:
+        builtins.input = saved
+
+
+def _guarded(code, fn, *args, **kwargs):
+    """Run fn with prompts blocked; any failure other than EngineError becomes EngineError(code, ...)."""
+    with _no_prompts():
+        try:
+            return fn(*args, **kwargs)
+        except EngineError:
+            raise
+        except SystemExit as e:
+            raise EngineError("ENGINE_EXIT", f"the engine tried to exit ({e.code})", {"exit": str(e.code)}) from e
+        except Exception as e:
+            raise EngineError(code, str(e), {"type": type(e).__name__}) from e
+
+
+def _require_media_tools():
+    if not (_common.FFMPEG and _common.FFPROBE):
+        raise EngineError("FFMPEG_MISSING", "FFmpeg / ffprobe were not found on this computer")
+
+
+def load_job(path_or_dict):
+    """A job dict from a *_job.json path (same normalisation as the CLI --job) or a copy of a dict. Raises EngineError."""
+    if isinstance(path_or_dict, dict):
+        return copy.deepcopy(path_or_dict)     # dicts are taken as already normalised (no legacy-file migration)
+    if not isinstance(path_or_dict, (str, os.PathLike)):
+        raise EngineError("JOB_INVALID", "load_job expects a file path or a job dict",
+                          {"type": type(path_or_dict).__name__})
+    p = Path(path_or_dict)
+    if not p.is_file():
+        raise EngineError("JOB_NOT_FOUND", f"job file not found: {p}", {"path": str(p)})
+    with _no_prompts():
+        try:
+            return _r._load_job(str(p))
+        except KeyError as e:
+            raise EngineError("JOB_INVALID", f"job is missing the required field {e}", {"path": str(p)}) from e
+        except (ValueError, TypeError) as e:
+            raise EngineError("JOB_INVALID", str(e), {"path": str(p)}) from e
+
+
+def render_job(cfg, *, on_event=None, cancel=None):
+    """Render the video of a job dict exactly like the CLI; returns cfg['output']. on_event / cancel: reserved for P03."""
+    if not isinstance(cfg, dict):
+        raise EngineError("JOB_INVALID", "render_job expects a job dict", {"type": type(cfg).__name__})
+    _require_media_tools()
+    _guarded("RENDER_FAILED", _r.render, cfg)
+    return cfg.get("output")
+
+
+def render_still(cfg, t, out_path):
+    """ONE png of the composite at time t seconds (no video encoding); returns out_path."""
+    if not isinstance(cfg, dict):
+        raise EngineError("JOB_INVALID", "render_still expects a job dict", {"type": type(cfg).__name__})
+    try:
+        t = float(t)
+    except (TypeError, ValueError):
+        raise EngineError("INVALID_ARGUMENT", "t must be a number of seconds", {"t": repr(t)})
+    _guarded("STILL_FAILED", _r.render_still, dict(cfg), str(out_path), t)
+    return str(out_path)
+
+
+def probe_media(path):
+    """{'w','h','fps' (float),'fps_num','fps_den','duration','audio'} of a media file (wraps mt.common.probe)."""
+    p = Path(str(path))
+    if not p.is_file():
+        raise EngineError("MEDIA_NOT_FOUND", f"media file not found: {p}", {"path": str(p)})
+    _require_media_tools()
+    info = _guarded("PROBE_FAILED", _common.probe, str(p))
+    fps = info["fps"]
+    return {"w": info["w"], "h": info["h"], "fps": float(fps), "fps_num": fps.numerator, "fps_den": fps.denominator,
+            "duration": info["duration"], "audio": info["audio"]}
+
+
+def list_templates():
+    """The built-in templates [{'id','name','desc','coming_soon'}] sorted by id (1-5). Saved templates/*.json are not listed."""
+    reg = _common.TEMPLATE_REGISTRY
+    return [{"id": i, "name": reg[i]["name"], "desc": reg[i]["desc"], "coming_soon": bool(reg[i].get("coming_soon"))}
+            for i in sorted(reg)]
