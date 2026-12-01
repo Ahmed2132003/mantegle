@@ -14,7 +14,10 @@ REQUIRED_KEYS = ("canvas", "output")
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schema" / "job.schema.json"
 MIGRATIONS = {}          # from_version -> fn(cfg) that edits cfg in place; migrate() bumps schema_version afterwards
 _SCHEMA_CACHE = []
-TEMPLATE_SCHEMAS = {3: ("t3", "t3.schema.json"), 5: ("t4", "t4.schema.json")}     # template_id -> (cfg key, schema file)
+TEMPLATE_SCHEMAS = {1: (None, "t1.schema.json"), 2: ("t2", "t2.schema.json"),     # template_id -> (cfg key, schema file)
+                    3: ("t3", "t3.schema.json"), 5: ("t4", "t4.schema.json")}     # key None: Template 1 uses the job itself
+SAVED_TEMPLATE_SCHEMA = "saved_template.schema.json"
+_FATAL_TEMPLATE_CODES = ("TEMPLATE_UNREADABLE", "TEMPLATE_NOT_OBJECT")
 _TEMPLATE_CACHE = {}
 _CODES = {"type": "WRONG_TYPE", "enum": "UNKNOWN_ENUM", "required": "MISSING_KEY", "minimum": "OUT_OF_RANGE",
           "maximum": "OUT_OF_RANGE", "exclusiveMinimum": "OUT_OF_RANGE", "exclusiveMaximum": "OUT_OF_RANGE"}
@@ -111,30 +114,44 @@ def _validate(cfg):
     return issues + _template_issues(cfg, jsonschema)
 
 
-def _template_issues(cfg, jsonschema):
-    """Issues for cfg["t3"] (template_id 3) / cfg["t4"] (template_id 5). Always warnings: the normalisers t3_cfg / t4_cfg accept
-    every value (junk falls back to defaults), so a finding here never blocks a job. Codes: UNKNOWN_ENUM, OUT_OF_RANGE,
-    WRONG_TYPE, MISSING_KEY, INVALID_VALUE, SCHEMA_UNAVAILABLE."""
-    tid = cfg.get("template_id")
-    spec = TEMPLATE_SCHEMAS.get(tid) if isinstance(tid, int) and not isinstance(tid, bool) else None
-    if spec is None or cfg.get(spec[0]) is None:
-        return []
-    key, fname = spec
-    sub = cfg[key]
-    try:
-        if fname not in _TEMPLATE_CACHE:
-            _TEMPLATE_CACHE[fname] = json.loads((SCHEMA_PATH.parent / fname).read_text(encoding="utf-8"))
-        validator = jsonschema.Draft7Validator(_TEMPLATE_CACHE[fname])
-    except (OSError, ValueError) as e:
-        return [Issue(key, "SCHEMA_UNAVAILABLE", f"cannot load {fname}: {e}", "warning")]
-    if not isinstance(sub, dict):
-        return [Issue(key, "WRONG_TYPE", f"{key} must be an object, got {type(sub).__name__}", "warning")]
+def _validator(fname, jsonschema):
+    if fname not in _TEMPLATE_CACHE:
+        _TEMPLATE_CACHE[fname] = json.loads((SCHEMA_PATH.parent / fname).read_text(encoding="utf-8"))
+    return jsonschema.Draft7Validator(_TEMPLATE_CACHE[fname])
+
+
+def _warnings(validator, value, prefix=()):
     out = []
-    for err in sorted(validator.iter_errors(sub), key=lambda e: _path(e.absolute_path)):
+    for err in sorted(validator.iter_errors(value), key=lambda e: _path(e.absolute_path)):
         msg = err.message if len(err.message) <= 200 else err.message[:197] + "..."
-        out.append(Issue(_path((key,) + tuple(err.absolute_path)), _CODES.get(err.validator, "INVALID_VALUE"), msg,
+        out.append(Issue(_path(prefix + tuple(err.absolute_path)), _CODES.get(err.validator, "INVALID_VALUE"), msg,
                          "warning"))
     return out
+
+
+def _template_issues(cfg, jsonschema):
+    """Template-specific issues: Template 1 job keys (template_id 1 or absent), cfg["t2"] / cfg["t3"] / cfg["t4"]
+    (template_id 2 / 3 / 5). Always warnings: the normalisers accept every value (junk falls back to defaults), so a finding
+    here never blocks a job. Codes: UNKNOWN_ENUM, OUT_OF_RANGE, WRONG_TYPE, MISSING_KEY, INVALID_VALUE, SCHEMA_UNAVAILABLE."""
+    tid = cfg.get("template_id")
+    if tid is None:
+        tid = 1
+    spec = TEMPLATE_SCHEMAS.get(tid) if isinstance(tid, int) and not isinstance(tid, bool) else None
+    if spec is None:
+        return []
+    key, fname = spec
+    sub = cfg.get("cards" if key is None else key)
+    if sub is None:
+        return []
+    try:
+        validator = _validator(fname, jsonschema)
+    except (OSError, ValueError) as e:
+        return [Issue(key or "", "SCHEMA_UNAVAILABLE", f"cannot load {fname}: {e}", "warning")]
+    if key is None:
+        return _warnings(validator, cfg)
+    if not isinstance(sub, dict):
+        return [Issue(key, "WRONG_TYPE", f"{key} must be an object, got {type(sub).__name__}", "warning")]
+    return _warnings(validator, sub, (key,))
 
 
 def validate_job(cfg):
@@ -143,3 +160,38 @@ def validate_job(cfg):
         return _validate(cfg)
     except Exception as e:
         return [Issue("", "VALIDATOR_ERROR", f"the validator failed: {type(e).__name__}: {e}")]
+
+
+def validate_saved_template(tpl):
+    """Issues found in a saved template / style dict ([] = valid). All warnings. Never raises, never edits tpl."""
+    try:
+        if not isinstance(tpl, dict):
+            return [Issue("", "TEMPLATE_NOT_OBJECT", f"a template must be a JSON object, got {type(tpl).__name__}",
+                          "warning")]
+        try:
+            import jsonschema
+        except ImportError:
+            return [Issue("", "JSONSCHEMA_MISSING", "jsonschema is not installed: the template was not checked", "warning")]
+        try:
+            validator = _validator(SAVED_TEMPLATE_SCHEMA, jsonschema)
+        except (OSError, ValueError) as e:
+            return [Issue("", "SCHEMA_UNAVAILABLE", f"cannot load {SAVED_TEMPLATE_SCHEMA}: {e}", "warning")]
+        return _warnings(validator, tpl) + _template_issues(tpl, jsonschema)
+    except Exception as e:
+        return [Issue("", "VALIDATOR_ERROR", f"the validator failed: {type(e).__name__}: {e}", "warning")]
+
+
+def validate_template_file(path):
+    """validate_saved_template() of a JSON file; a missing / unreadable / malformed file is TEMPLATE_UNREADABLE."""
+    try:
+        tpl = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except Exception as e:
+        return [Issue("", "TEMPLATE_UNREADABLE", f"cannot read the template: {type(e).__name__}: {e}", "warning")]
+    return validate_saved_template(tpl)
+
+
+def template_status(issues):
+    """'ok' | 'warning' | 'invalid' (unreadable or not an object) for a list of template issues."""
+    if any(i.code in _FATAL_TEMPLATE_CODES or i.severity == "error" for i in issues):
+        return "invalid"
+    return "warning" if issues else "ok"

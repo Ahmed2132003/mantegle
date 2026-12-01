@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Mantegle saved template / style (templates/*.json)",
+  "description": "Files written by mt.ask.maybe_save_template. Nothing is required (legacy files); namespaces t2/t3/t4 are checked by their own schemas. Unknown keys are accepted.",
+  "type": "object",
+  "properties": {
+    "template_id": {"type": "integer", "minimum": 1, "maximum": 5},
+    "t3_style": {"type": "boolean"},
+    "canvas": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "exclusiveMinimum": 0}},
+    "video_box": {
+      "type": ["object", "null"],
+      "properties": {
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "w": {"type": "number"},
+        "h": {"type": "number"},
+        "mode": {"type": "string"}
+      }
+    },
+    "background": {"type": ["object", "null"]},
+    "layers": {"type": "array", "items": {"type": "object"}}
+  },
+  "if": {"required": ["t3_style"], "properties": {"t3_style": {"const": true}}},
+  "then": {"required": ["template_id", "t3"], "properties": {"template_id": {"const": 3}}}
+}

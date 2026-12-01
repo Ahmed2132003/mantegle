@@ -139,8 +139,26 @@ def probe_media(path):
             "duration": info["duration"], "audio": info["audio"]}
 
 
-def list_templates():
-    """The built-in templates [{'id','name','desc','coming_soon'}] sorted by id (1-5). Saved templates/*.json are not listed."""
+def list_templates(include_saved=False):
+    """The built-in templates [{'id','name','desc','coming_soon'}] sorted by id (1-5).
+    include_saved=True appends one entry per saved templates/*.json: the same keys ('id' = the template it opens with) plus
+    'saved': True, 'path', 'status' ('ok' | 'warning' | 'invalid') and 'issues' (list of dicts)."""
     reg = _common.TEMPLATE_REGISTRY
-    return [{"id": i, "name": reg[i]["name"], "desc": reg[i]["desc"], "coming_soon": bool(reg[i].get("coming_soon"))}
-            for i in sorted(reg)]
+    out = [{"id": i, "name": reg[i]["name"], "desc": reg[i]["desc"], "coming_soon": bool(reg[i].get("coming_soon"))}
+           for i in sorted(reg)]
+    return out + _saved_entries() if include_saved else out
+
+
+def _saved_entries():
+    from mt import ask as _ask
+    from mt.engine import schema as _schema
+    try:
+        saved = _ask._saved_templates()
+    except OSError:
+        return []
+    out = []
+    for path, tid in saved:
+        issues = _schema.validate_template_file(path)
+        out.append({"id": tid, "name": path.stem, "desc": "", "coming_soon": False, "saved": True, "path": str(path),
+                    "status": _schema.template_status(issues), "issues": [i._asdict() for i in issues]})
+    return out

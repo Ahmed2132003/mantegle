@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Mantegle Template 1 (Tech HUD) job keys",
+  "description": "Template 1 has no namespace: this applies to the job itself (keys read by t1_build_items). Unknown keys are accepted.",
+  "type": "object",
+  "properties": {
+    "cards": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["start", "l1", "font"],
+        "properties": {
+          "start": {"type": "number"},
+          "hold": {"type": "number", "default": 4},
+          "slot": {"type": "integer", "enum": [1, 2, 3], "default": 1},
+          "l1": {"type": "string"},
+          "l2": {"type": "string", "default": ""},
+          "icon": {"type": ["string", "null"]},
+          "icon_path": {"type": ["string", "null"]},
+          "font": {"type": "string"},
+          "anim": {"enum": ["fade", "slide_up", "slide_down", "slide_left", "slide_right", "zoom_in", "pop", "spin_in", "reveal", "drop", "none"], "default": "pop"},
+          "anim_dur": {"type": "number", "default": 0.45}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Mantegle Template 2 (cfg.t2)",
+  "description": "Derived from t2_cfg and t2_norm_* in mt/draw.py. null means 'use the default'. Unknown keys are accepted.",
+  "type": "object",
+  "definitions": {
+    "str": {"type": ["string", "null"]},
+    "num": {"type": ["number", "null"]},
+    "bool": {"type": ["boolean", "null"]},
+    "frac": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "dur": {"type": ["number", "null"], "minimum": 0.05, "maximum": 3},
+    "color": {"type": ["string", "array", "null"], "items": {"type": "integer"}, "minItems": 3},
+    "anim": {"enum": ["fade", "slide_up", "slide_down", "slide_left", "slide_right", "zoom_in", "pop", "spin_in", "reveal", "drop", "none", null]},
+    "item_anim": {"enum": ["fade", "slide_up", "slide_down", "slide_left", "slide_right", "zoom_in", "pop", "spin_in", "reveal", "drop", "none", "", null]},
+    "chapter": {
+      "type": "object",
+      "properties": {
+        "start": {"$ref": "#/definitions/num"},
+        "end": {"$ref": "#/definitions/num"},
+        "trigger": {"$ref": "#/definitions/str"},
+        "num": {"type": ["string", "number", "null"]},
+        "label": {"$ref": "#/definitions/str"},
+        "anim": {"$ref": "#/definitions/item_anim"},
+        "anim_dur": {"$ref": "#/definitions/num"}
+      }
+    },
+    "card": {
+      "type": "object",
+      "required": ["media"],
+      "properties": {
+        "media": {"type": "string", "minLength": 1},
+        "label": {"$ref": "#/definitions/str"},
+        "icon": {"enum": ["code", "phone", "chip", "none", "image", null]},
+        "icon_path": {"$ref": "#/definitions/str"},
+        "slot": {"type": ["integer", "null"], "enum": [1, 2, 3, null]},
+        "start": {"$ref": "#/definitions/num"},
+        "trigger": {"$ref": "#/definitions/str"},
+        "hold": {"type": ["number", "null"], "exclusiveMinimum": 0.2}
+      }
+    },
+    "about_row": {
+      "type": ["object", "string", "null"],
+      "properties": {
+        "icon": {"type": ["string", "integer", "null"]},
+        "icon_path": {"$ref": "#/definitions/str"},
+        "text": {"$ref": "#/definitions/str"}
+      }
+    },
+    "about_state": {
+      "type": "object",
+      "properties": {
+        "start": {"$ref": "#/definitions/num"},
+        "end": {"$ref": "#/definitions/num"},
+        "trigger": {"$ref": "#/definitions/str"},
+        "paragraph": {"$ref": "#/definitions/str"},
+        "title": {"$ref": "#/definitions/str"},
+        "rows": {"type": ["array", "null"], "maxItems": 4, "items": {"$ref": "#/definitions/about_row"}},
+        "anim": {"$ref": "#/definitions/item_anim"},
+        "anim_dur": {"$ref": "#/definitions/num"}
+      }
+    },
+    "panel_row": {
+      "type": ["object", "string", "null"],
+      "properties": {
+        "label": {"$ref": "#/definitions/str"},
+        "start": {"$ref": "#/definitions/frac"},
+        "end": {"$ref": "#/definitions/frac"},
+        "color": {"$ref": "#/definitions/color"},
+        "segs": {"type": ["array", "null"], "items": {"type": "array", "minItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 1}}},
+        "bar": {"$ref": "#/definitions/bool"}
+      }
+    }
+  },
+  "properties": {
+    "accent": {"$ref": "#/definitions/color"},
+    "logo": {"type": ["string", "null"], "default": "</>"},
+    "name": {"$ref": "#/definitions/str"},
+    "subtitle": {"$ref": "#/definitions/str"},
+    "pill": {"$ref": "#/definitions/str"},
+    "line1": {"$ref": "#/definitions/str"},
+    "line2": {"$ref": "#/definitions/str"},
+    "radius": {"type": ["number", "null"], "minimum": 0, "maximum": 90, "default": 28},
+    "border": {"type": ["number", "null"], "minimum": 1, "maximum": 20, "default": 5},
+    "show_bg_shapes": {"type": ["boolean", "null"], "default": true},
+    "show_dots": {"type": ["boolean", "null"], "default": true},
+    "show_header": {"type": ["boolean", "null"], "default": true},
+    "show_pill": {"type": ["boolean", "null"], "default": true},
+    "show_headline": {"type": ["boolean", "null"], "default": true},
+    "fonts": {
+      "type": ["object", "null"],
+      "properties": {
+        "headline": {"$ref": "#/definitions/str"},
+        "ui": {"$ref": "#/definitions/str"},
+        "arabic": {"$ref": "#/definitions/str"}
+      }
+    },
+    "chapters": {"type": ["array", "null"], "items": {"$ref": "#/definitions/chapter"}},
+    "chapters_on": {"type": ["boolean", "null"], "default": true},
+    "chapter_anim": {"$ref": "#/definitions/anim"},
+    "chapter_anim_dur": {"$ref": "#/definitions/dur"},
+    "cards": {"type": ["array", "null"], "items": {"$ref": "#/definitions/card"}},
+    "cards_on": {"type": ["boolean", "null"], "default": true},
+    "card_rot": {"type": ["number", "null"], "minimum": -25, "maximum": 25, "default": 4.0},
+    "card_anim_dur": {"$ref": "#/definitions/dur"},
+    "about": {"type": ["array", "null"], "items": {"$ref": "#/definitions/about_state"}},
+    "about_on": {"type": ["boolean", "null"], "default": true},
+    "about_anim": {"$ref": "#/definitions/anim"},
+    "about_anim_dur": {"$ref": "#/definitions/dur"},
+    "panel": {
+      "type": ["object", "boolean", "null"],
+      "properties": {
+        "on": {"type": ["boolean", "null"], "default": true},
+        "layers_title": {"$ref": "#/definitions/str"},
+        "guide_title": {"$ref": "#/definitions/str"},
+        "wave": {"type": ["boolean", "null"], "default": true},
+        "dots": {"type": ["boolean", "null"], "default": true},
+        "style": {"enum": ["editing", "roadmap", "chapters", "map", "", null], "default": "editing"},
+        "title": {"$ref": "#/definitions/str"},
+        "now_label": {"$ref": "#/definitions/str"},
+        "end": {"$ref": "#/definitions/num"},
+        "rows": {"type": ["array", "null"], "maxItems": 9, "items": {"$ref": "#/definitions/panel_row"}},
+        "guide": {"type": ["array", "null"], "maxItems": 6, "items": {"type": "string"}}
+      }
+    },
+    "split": {
+      "type": ["object", "boolean", "null"],
+      "properties": {
+        "on": {"type": ["boolean", "null"], "default": false},
+        "left_pct": {"type": ["number", "null"], "minimum": 25, "maximum": 75, "default": 50},
+        "gap_px": {"type": ["number", "null"], "minimum": 8, "maximum": 120, "default": 24},
+        "margin": {"type": ["number", "null"], "minimum": 12, "maximum": 80, "default": 26},
+        "bottom_px": {"type": ["number", "null"], "minimum": 0, "maximum": 400, "default": 170},
+        "merge": {"type": ["number", "null"], "minimum": 0, "maximum": 10, "default": 1.6},
+        "radius": {"type": ["number", "null"], "minimum": 0, "maximum": 60, "default": 20},
+        "border": {"type": ["number", "null"], "minimum": 1, "maximum": 12, "default": 4}
+      }
+    }
+  }
+}

@@ -158,6 +158,163 @@ def _selftest_p05(rec, quiet, feed, A, tmp):
     check("P05-COMPAT-01 T1/T2 and legacy unchanged", compat)
 
 
+@selftest_check("P06: schemas for Template 1, 2 and saved styles")
+def _selftest_p06(rec, quiet, feed, A, tmp):
+    import builtins
+    import contextlib
+    import copy
+    import io
+    from pathlib import Path
+    from mt.anim import ANIMS
+    from mt.draw import T2_DEFAULT_BOX, T2_DEFAULTS, t2_cfg
+    from mt.engine import api as _api
+    from mt.engine import schema as _sc
+
+    base = {"canvas": [1080, 1920], "output": "o.mp4"}
+    card = {"start": 1.0, "l1": "Hi", "font": "f.ttf"}
+    t2_tpl = {"template_id": 2, "canvas": [1080, 1920], "video_box": dict(T2_DEFAULT_BOX), "background": {"type": "t2"},
+              "layers": [], "t2": t2_cfg({})}
+    style = {"template_id": 3, "t3_style": True, "t3": {"accent": "#33AA99"}}
+
+    def t1(*cards, **kw):
+        return _sc.validate_job(dict(base, template_id=1, cards=list(cards), **kw))
+
+    def t2(val):
+        return _sc.validate_job(dict(base, template_id=2, t2=val))
+
+    def has(iss, path, code):
+        return any(i.path == path and i.code == code and i.severity == "warning" for i in iss)
+
+    def check(name, fn):
+        try:
+            ok, info = fn()
+            rec(name, "PASS" if ok else "FAIL", info)
+        except BaseException as e:
+            rec(name, "FAIL", repr(e))
+
+    def t1_valid():
+        iss = t1(dict(card, slot=2, hold=3, l2="x", icon=None, anim="fade", anim_dur=0.3))
+        return iss == [], str(iss)
+
+    def t1_defaults():
+        iss = t1(card) + t1(dict(card, slot=1, hold=4, l2="", anim="pop", anim_dur=0.45))
+        return iss == [], str(iss)
+
+    def t2_valid():
+        iss = t2({"accent": "#ff0000", "radius": 10, "split": True, "panel": False,
+                  "chapters": [{"start": 1, "num": 1, "label": "A"}], "cards": [{"media": "a.png", "slot": 3}],
+                  "about": [{"rows": ["Web", {"icon": 2, "text": "x"}]}]})
+        return iss == [], str(iss)
+
+    def t2_defaults():
+        full = t2_cfg({"chapters": [{"start": 1, "label": "A"}], "cards": [{"media": "a.png"}],
+                       "about": [{"rows": ["Web"]}], "split": True})
+        iss = t2(t2_cfg({})) + t2(copy.deepcopy(T2_DEFAULTS)) + t2(full)
+        return iss == [], str(iss)
+
+    def types():
+        a, b = t2(["x"]), t1(dict(card, start=True))
+        c = _sc.validate_job(dict(base, cards="x"))
+        ok = (has(a, "t2", "WRONG_TYPE") and has(b, "cards[0].start", "WRONG_TYPE") and has(c, "cards", "WRONG_TYPE")
+              and t2(None) == [] and _sc.validate_job(dict(base, template_id=2)) == [])
+        return ok, str(a + b + c)
+
+    def enum():
+        a = t2({"chapter_anim": "weird", "cards": [{"media": "a", "slot": 9}]})
+        b = t1(dict(card, slot=9, anim="weird"))
+        ok = (has(a, "t2.chapter_anim", "UNKNOWN_ENUM") and has(a, "t2.cards[0].slot", "UNKNOWN_ENUM")
+              and has(b, "cards[0].slot", "UNKNOWN_ENUM") and has(b, "cards[0].anim", "UNKNOWN_ENUM"))
+        s2 = json.loads((_sc.SCHEMA_PATH.parent / "t2.schema.json").read_text(encoding="utf-8"))
+        s1 = json.loads((_sc.SCHEMA_PATH.parent / "t1.schema.json").read_text(encoding="utf-8"))
+        ok = (ok and s2["definitions"]["anim"]["enum"] == ANIMS + ["none", None]
+              and s1["properties"]["cards"]["items"]["properties"]["anim"]["enum"] == ANIMS + ["none"])
+        return ok, str(a + b)
+
+    def rng():
+        a = t2({"radius": 500, "split": {"left_pct": 99}, "card_rot": True})
+        ok = (has(a, "t2.radius", "OUT_OF_RANGE") and has(a, "t2.split.left_pct", "OUT_OF_RANGE")
+              and has(a, "t2.card_rot", "WRONG_TYPE"))
+        return ok, str(a)
+
+    def unknown():
+        job = dict(base, template_id=2, t2={"future": {"a": 1}}, extra=[1])
+        tpl = dict(style, future=1, t3={"accent": "#33AA99", "future": 2})
+        j0, t0 = copy.deepcopy(job), copy.deepcopy(tpl)
+        iss = _sc.validate_job(job) + _sc.validate_saved_template(tpl)
+        ok = (iss == [] and job == j0 and tpl == t0 and t2_cfg(job["t2"])["future"] == {"a": 1}
+              and _sc.migrate(job)["extra"] == [1])
+        return ok, str(iss)
+
+    def saved():
+        legacy = {"canvas": [1080, 1920], "layers": []}
+        iss = _sc.validate_saved_template(t2_tpl) + _sc.validate_saved_template(legacy)
+        bad = _sc.validate_saved_template({"template_id": "2"})
+        ok = iss == [] and has(bad, "template_id", "WRONG_TYPE")
+        return ok, str(iss + bad)
+
+    def styles():
+        iss = _sc.validate_saved_template(style)
+        a = _sc.validate_saved_template(dict(style, t3_style="yes"))
+        b = _sc.validate_saved_template({"t3_style": True})
+        ok = iss == [] and has(a, "t3_style", "WRONG_TYPE") and has(b, "", "MISSING_KEY")
+        return ok, str(iss + a + b)
+
+    def golden():
+        disk = sorted(BASE.glob("selftest_golden*/**/templates/*.json"))
+        folder = Path(tmp) / "p06_golden"
+        old_dir, old_input = _mt_ask.TEMPLATES_DIR, builtins.input
+        try:
+            _mt_ask.TEMPLATES_DIR = folder
+            for name, tpl in (("p06 t2", t2_tpl), ("p06 style", style)):
+                builtins.input = lambda prompt="", n=name: n
+                with contextlib.redirect_stdout(io.StringIO()):
+                    _mt_ask.maybe_save_template(tpl)
+        finally:
+            _mt_ask.TEMPLATES_DIR, builtins.input = old_dir, old_input
+        made = sorted(folder.glob("*.json"))
+        bad = [(p.name, str(i[:3])) for p in disk + made for i in [_sc.validate_template_file(p)] if i]
+        return len(made) == 2 and bad == [], f"{len(disk)} golden file(s) on disk, {len(made)} generated; {bad}"
+
+    def listing():
+        folder = Path(tmp) / "p06_list"
+        folder.mkdir(exist_ok=True)
+        for name, text in (("a_ok", json.dumps(t2_tpl)), ("b_warn", json.dumps({"template_id": 2, "t2": {"radius": 500}})),
+                           ("c_broken", "{"), ("d_list", "[]")):
+            (folder / f"{name}.json").write_text(text, encoding="utf-8")
+        old_dir = _mt_ask.TEMPLATES_DIR
+        try:
+            _mt_ask.TEMPLATES_DIR = folder
+            plain, full = _api.list_templates(), _api.list_templates(include_saved=True)
+        finally:
+            _mt_ask.TEMPLATES_DIR = old_dir
+        extra = full[len(plain):]
+        gone = _sc.validate_template_file(folder / "missing.json")
+        ok = (full[:len(plain)] == plain and not any("saved" in e for e in plain)
+              and [e["status"] for e in extra] == ["ok", "warning", "invalid", "invalid"]
+              and [e["id"] for e in extra] == [2, 2, 4, 4] and _sc.template_status(gone) == "invalid")
+        return ok, str([(e["name"], e["status"]) for e in extra])
+
+    def compat():
+        a = _sc.validate_job(dict(base, template_id=3, t3={"frame_style": "x"}))
+        errs = [i for i in _sc.validate_job(dict(base, template_id=2, t2="junk")) if i.severity == "error"]
+        ok = has(a, "t3.frame_style", "UNKNOWN_ENUM") and errs == [] and _sc.validate_job(base) == []
+        return ok, str(a + errs)
+
+    check("P06-T1-01 valid T1 job validates", t1_valid)
+    check("P06-T1-02 T1 consumer defaults validate", t1_defaults)
+    check("P06-T2-01 valid cfg.t2 validates", t2_valid)
+    check("P06-T2-02 t2_cfg defaults validate", t2_defaults)
+    check("P06-TYPE-01 wrong types reported", types)
+    check("P06-ENUM-01 invalid enums detected", enum)
+    check("P06-RANGE-01 invalid ranges detected", rng)
+    check("P06-UNKNOWN-01 unknown keys survive", unknown)
+    check("P06-SAVED-01 saved templates validate", saved)
+    check("P06-STYLE-01 saved t3_style validates", styles)
+    check("P06-GOLDEN-01 saved golden templates validate", golden)
+    check("P06-LIST-01 list_templates status", listing)
+    check("P06-COMPAT-01 T3 and legacy compatible", compat)
+
+
 @selftest_check("P04: schema, migrations, versioning")
 def _selftest_p04(rec, quiet, feed, A, tmp):
     import copy
