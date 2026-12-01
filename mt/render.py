@@ -15,6 +15,107 @@ import tempfile
 import shutil
 import math
 import time
+import threading
+import queue
+import types
+
+
+def _engine_ctx():
+    """The active mt.engine.events.RunContext or None. Always None for the CLI (that module is never imported there)."""
+    import sys
+    ev = sys.modules.get("mt.engine.events")
+    return ev.current() if ev else None
+
+
+def _stop_process(proc, grace=2.0):
+    """terminate, wait up to `grace` s, then kill. Returns 'exited' | 'terminated' | 'killed'."""
+    if proc.poll() is not None:
+        return "exited"
+    try:
+        proc.terminate()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=grace)
+        return "terminated"
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
+    return "killed"
+
+
+def _run_with_progress(cmd, logf, ctx, duration, base, span):
+    """Run an ffmpeg command that has '-progress pipe:1'; progress lines become ctx.progress(base + span * t_out / duration).
+    stdout is drained by a reader thread (no pipe deadlock), stderr goes to logf, cancel is polled every 0.1 s.
+    Any exception (cancel, failing callback) stops ffmpeg first. Returns the exit code."""
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=logf,
+                            text=True, encoding="utf-8", errors="replace")
+    lines = queue.Queue()
+
+    def _pump():
+        try:
+            for ln in proc.stdout:
+                lines.put(ln)
+        except (OSError, ValueError):
+            pass
+        lines.put(None)
+    threading.Thread(target=_pump, daemon=True).start()
+    t_out = fps = None
+    try:
+        while True:
+            ctx.check_cancel()
+            try:
+                ln = lines.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if ln is None:
+                break
+            key, _, val = ln.strip().partition("=")
+            if key in ("out_time_us", "out_time_ms"):          # both are microseconds in practice
+                try:
+                    t_out = int(val) / 1e6
+                except ValueError:                             # 'N/A' / malformed: keep the last good value
+                    pass
+            elif key == "fps":
+                try:
+                    fps = float(val)
+                except ValueError:
+                    pass
+            elif key == "progress" and t_out is not None and duration and duration > 0:
+                ctx.progress(base + span * max(0.0, t_out) / duration, t_out, fps)
+        while True:
+            try:
+                return proc.wait(timeout=0.1)
+            except subprocess.TimeoutExpired:
+                ctx.check_cancel()
+    except BaseException:
+        _stop_process(proc)
+        raise
+
+
+def _run_capture_cancellable(cmd, ctx):
+    """subprocess.run(capture_output=True) look-alike (.returncode, .stderr) that stops ffmpeg when the run is cancelled."""
+    with tempfile.TemporaryFile() as ef:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=ef)
+        try:
+            while True:
+                try:
+                    rc = proc.wait(timeout=0.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    ctx.check_cancel()
+        except BaseException:
+            _stop_process(proc)
+            raise
+        ef.seek(0)
+        return types.SimpleNamespace(returncode=rc, stderr=ef.read().decode("utf-8", "replace"))
 
 
 def preflight_cfg(cfg, need_video=True):
@@ -386,8 +487,14 @@ def prepare_video_layers(cfg, info, tmpdir):
         cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-t", f"{dur:.3f}", "-i", L["path"],
                "-an", "-vf", vf, "-threads", "2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
                "-pix_fmt", "yuv420p", proxy]
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        ctx = _engine_ctx()
+        if ctx is None:
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        else:
+            r = _run_capture_cancellable(cmd, ctx)
         if r.returncode != 0 or not os.path.isfile(proxy):
+            if ctx is not None:
+                raise RuntimeError("Could not prepare the video layer: " + r.stderr[-300:].strip())
             raise SystemExit("[!] Could not prepare the video layer:\n" + r.stderr[-800:])
         L["path"] = proxy
         out.append(L)
@@ -395,6 +502,9 @@ def prepare_video_layers(cfg, info, tmpdir):
 
 
 def render(cfg):
+    ctx = _engine_ctx()
+    if ctx is not None:
+        ctx.check_cancel()                      # cancelled before anything started: nothing created, nothing to clean
     cfg = preflight_cfg(cfg)
     cfg = dict(cfg)
     # old job files have no template_id -> Template 1
@@ -402,9 +512,11 @@ def render(cfg):
     # temp folders live next to the output file (not on the system drive)
     Path(cfg["output"]).parent.mkdir(parents=True, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="montage_", dir=str(Path(cfg["output"]).parent))
-    # the template builds its static background (and split background) into cfg
-    get_template(cfg)["build_background"](cfg, tmp)
     try:
+        # the template builds its static background (and split background) into cfg
+        get_template(cfg)["build_background"](cfg, tmp)
+        if ctx is not None:
+            ctx.check_cancel()
         _require_ffmpeg()
         if cfg["template_id"] == 3 and cfg.get("video_layers"):       # T3: video layers with place "side" become baked cards beside the frame
             from mt.templates.t3.layout import t3_split_side_video_layers
@@ -414,12 +526,15 @@ def render(cfg):
         cards = _hook(cfg, probe(cfg["video"]), tmp) if _hook and cfg["template_id"] in (2, 3, 5) else []
         if pre is not None or cards:
             cfg["video_layers"] = (pre or []) + cards      # floating video cards last = on top
+        if ctx is not None:
+            ctx.check_cancel()
         _render(cfg)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _render(cfg):
+    ctx = _engine_ctx()
     _require_ffmpeg()
     info = probe(cfg["video"])
     W, H = cfg["canvas"]
@@ -430,6 +545,8 @@ def _render(cfg):
     fps = info["fps"]
     fps_f = float(fps)
     n_frames = int(math.ceil(duration * fps_f))
+    if ctx is not None:
+        ctx.out_duration = duration
 
     print("\nPreparing texts, captions and elements...")
     items = build_items(cfg, info["duration"])
@@ -477,8 +594,12 @@ def _render(cfg):
                     last_bytes = canvas.tobytes()
                     del canvas
                 last_sig = sig
+            if ctx is not None:
+                ctx.check_cancel()
             proc.stdin.write(last_bytes)
             if i % 20 == 0 or i == n_frames - 1:
+                if ctx is not None:                      # pass 1 (drawing) = 0..50 %, pass 2 (ffmpeg -progress) = 50..100 %
+                    ctx.progress((i + 1) * 50.0 / n_frames, t, (i + 1) / max(time.time() - t0, 1e-6))
                 el = time.time() - t0
                 eta = el / (i + 1) * (n_frames - i - 1)
                 print(f"\r   {i + 1}/{n_frames}  ({(i + 1) * 100 // n_frames}%)  ETA {eta:4.0f}s   ",
@@ -491,6 +612,20 @@ def _render(cfg):
         logf.close()
         shutil.rmtree(work, ignore_errors=True)
         raise SystemExit("\nStopped.")
+    except BaseException:                # cancel / failing on_event callback / anything else: no ffmpeg, no temp files left
+        _stop_process(proc)
+        for _h in (proc.stdin, logf):
+            try:
+                _h.close()
+            except Exception:
+                pass
+        shutil.rmtree(work, ignore_errors=True)
+        if ctx is not None:
+            try:
+                log_path.unlink()
+            except OSError:
+                pass
+        raise
     rc = proc.wait()
     logf.close()
     print()
@@ -498,18 +633,36 @@ def _render(cfg):
         tail = Path(log_path).read_text(encoding="utf-8", errors="replace")[-1500:]
         shutil.rmtree(work, ignore_errors=True)
         print("[!] FFmpeg failed while saving the overlay:\n" + tail)
+        if ctx is not None:
+            raise RuntimeError(f"FFmpeg failed while saving the overlay (exit code {rc}); see {log_path.name}")
         raise SystemExit(1)
 
     # ---- Pass 2: combine background + video + video layers + overlay file (all plain files).
     print("Pass 2/2: combining everything and encoding the final video...")
     cmd2 = build_ffmpeg_cmd(cfg, info, duration, out_path, bool(preview), overlay_path)
     cmd2[cmd2.index("-loglevel") + 1] = "error"
-    with open(log_path, "w", encoding="utf-8", errors="replace") as logf2:
-        rc = subprocess.run(cmd2, stdin=subprocess.DEVNULL, stderr=logf2, stdout=subprocess.DEVNULL).returncode
-    shutil.rmtree(work, ignore_errors=True)
+    try:
+        with open(log_path, "w", encoding="utf-8", errors="replace") as logf2:
+            if ctx is None:
+                rc = subprocess.run(cmd2, stdin=subprocess.DEVNULL, stderr=logf2, stdout=subprocess.DEVNULL).returncode
+            else:                                    # engine run: '-progress pipe:1' is parsed, cancel is polled
+                rc = _run_with_progress(cmd2[:5] + ["-progress", "pipe:1", "-nostats"] + cmd2[5:], logf2, ctx,
+                                        duration, 50.0, 50.0)
+    except BaseException:
+        if ctx is not None:                          # cancelled / failing callback: no half-written output or log behind
+            for _p in (out_path, log_path):
+                try:
+                    os.remove(_p)
+                except OSError:
+                    pass
+        raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     if rc != 0:
         tail = Path(log_path).read_text(encoding="utf-8", errors="replace")[-1500:]
         print("[!] FFmpeg failed:\n" + tail)
+        if ctx is not None:
+            raise RuntimeError(f"FFmpeg failed (exit code {rc}); see {log_path.name}")
         raise SystemExit(1)
     try:
         log_path.unlink()

@@ -3,7 +3,7 @@
 Thin wrappers only: every call delegates to the existing functions (mt.render._load_job / render / render_still,
 mt.common.probe, mt.common.TEMPLATE_REGISTRY). While an engine call runs, builtins.input is replaced so that any
 interactive prompt reached directly or indirectly (mt.common.ask / yn / ...) raises EngineError("PROMPT_IN_ENGINE").
-on_event / cancel are accepted in the public signature of render_job but are NOT used yet (P03)."""
+render_job(on_event=, cancel=) emits structured events / honours a CancelToken (P03, see mt.engine.events)."""
 import builtins
 import contextlib
 import copy
@@ -12,6 +12,7 @@ from pathlib import Path
 
 from mt import common as _common
 from mt import render as _r
+from mt.engine import events as _ev
 from mt import templates as _templates  # noqa: F401  (importing mt.templates fills TEMPLATE_REGISTRY)
 
 
@@ -79,12 +80,38 @@ def load_job(path_or_dict):
             raise EngineError("JOB_INVALID", str(e), {"path": str(p)}) from e
 
 
+def _run_render(cfg):
+    try:
+        return _r.render(cfg)
+    except _ev.RenderCancelled as e:           # a cancel is not a render failure: its own code, never RENDER_FAILED
+        raise EngineError("CANCELLED", "the render was cancelled", {}) from e
+
+
 def render_job(cfg, *, on_event=None, cancel=None):
-    """Render the video of a job dict exactly like the CLI; returns cfg['output']. on_event / cancel: reserved for P03."""
-    if not isinstance(cfg, dict):
-        raise EngineError("JOB_INVALID", "render_job expects a job dict", {"type": type(cfg).__name__})
-    _require_media_tools()
-    _guarded("RENDER_FAILED", _r.render, cfg)
+    """Render the video of a job dict exactly like the CLI; returns cfg['output'].
+    on_event(event_dict): structured events (mt.engine.events). With on_event=None and cancel=None nothing is captured
+    or emitted: identical to the old behaviour.
+    cancel: an mt.engine.CancelToken. Once cancelled, ffmpeg is terminated (killed after 2 s), the temp folders are
+    removed and EngineError("CANCELLED") is raised. Every EngineError also reaches on_event as an error event {code, message}.
+    An exception raised by on_event itself stops the render (ffmpeg stopped, temp folders removed) and is re-raised unchanged."""
+    ctx = _ev.RunContext(on_event, cancel)
+    try:
+        if not isinstance(cfg, dict):
+            raise EngineError("JOB_INVALID", "render_job expects a job dict", {"type": type(cfg).__name__})
+        _require_media_tools()
+        if on_event is None and cancel is None:
+            _guarded("RENDER_FAILED", _run_render, cfg)
+        else:
+            with ctx.activate():
+                _guarded("RENDER_FAILED", _run_render, cfg)
+                ctx.finish_progress()
+                ctx.done(cfg.get("output"))
+    except _ev.CallbackError as e:
+        raise e.original from None
+    except EngineError as e:
+        if on_event is not None and not ctx.callback_failed:
+            on_event(_ev.error_event(e.code, e.message, e.details))
+        raise
     return cfg.get("output")
 
 

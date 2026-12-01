@@ -7,8 +7,12 @@ def t4_warn_reset():
 
 
 def t4_warn(msg):
-    """Print '   [!] msg' once per render; never raises."""
-    msg = "   [!] " + str(msg).strip()
+    """Print '   [!] msg' once per render (a warning event while an engine run has an on_event sink)."""
+    raw = str(msg).strip()
+    msg = "   [!] " + raw
     if msg not in _MSGS:
         _MSGS.add(msg)
-        print(msg)
+        import sys
+        _ev = sys.modules.get("mt.engine.events")          # only present when the engine API is in use (never in the CLI)
+        if not (_ev and _ev.emit_warning(raw, "t4")):
+            print(msg)

@@ -95,6 +95,208 @@ def _selftest_eng1(rec, quiet, feed, A, tmp):
         rec("ENG-1e prompt guard + load_job errors", "FAIL", repr(e))
 
 
+@selftest_check("P03: events, progress, cancel")
+def _selftest_p03(rec, quiet, feed, A, tmp):
+    import contextlib
+    import io
+    import threading
+    from mt import render as _rn
+    from mt.common import _WARNED, _warn
+    from mt.engine import EngineError
+    from mt.engine import api as _api
+    from mt.engine import events as ev
+    from mt.templates.t3 import static as _s3
+    from mt.templates.t4 import warn as _w4
+
+    def row(name, ok, info):
+        rec(name, "PASS" if ok else "FAIL", info)
+
+    def left():
+        return sorted(p.name for p in tmp.glob("montage_*"))
+
+    def valid(evs):
+        return all(not ev.validate_event(e) for e in evs)
+
+    def fake(duration):
+        evs = []
+        ctx = ev.RunContext(evs.append, None)
+        code = ("for t in (1, 2, 2, 1, 3, 9):\n    print('out_time_us=%d' % (t * 1000000))\n    print('fps=25.0')\n"
+                "    print('progress=continue', flush=True)\n"
+                "print('out_time_us=N/A')\nprint('progress=continue')\nprint('progress=end', flush=True)\n")
+        with open(tmp / "p03_fake.log", "w") as lf:
+            rc = _rn._run_with_progress([sys.executable, "-c", code], lf, ctx, duration, 50.0, 50.0)
+        ctx.finish_progress()
+        return rc, [e for e in evs if e["type"] == "progress"]
+
+    try:
+        good = [ev.log_event("x"), ev.progress_event(12.5, 1.0, 25.0, 3.0), ev.progress_event(1), ev.warning_event("w", "t3"),
+                ev.error_event("RENDER_FAILED", "boom", {"a": 1}), ev.done_event("o.mp4")]
+        bad = [{"type": "nope", "ts": 1}, {"type": "error", "ts": 1, "code": "X"}, "no",
+               {"type": "progress", "ts": 1, "pct": "5", "t_out": None, "fps": None, "eta": None}]
+        row("P03-EVENT-01 schema", valid(good) and all(ev.validate_event(b) for b in bad)
+            and {e["type"] for e in good} == set(ev.EVENT_TYPES), f"types={ev.EVENT_TYPES}")
+    except BaseException as e:
+        rec("P03-EVENT-01 schema", "FAIL", repr(e))
+    out, evs, res, err = tmp / "p03_out.mp4", [], None, None
+    try:
+        res = _api.render_job(_st_job(A, 1, out), on_event=evs.append)
+    except BaseException as e:
+        err = repr(e)
+    prog = [e for e in evs if e["type"] == "progress"]
+    pcts = [e["pct"] for e in prog]
+    try:
+        rc, fp = fake(4.0)
+        fpp = [e["pct"] for e in fp]
+        syn = rc == 0 and fpp == sorted(set(fpp)) and fpp[-1] == 100.0 and max(fpp[:-1]) <= 99.9
+        row("P03-PROGRESS-01 monotonic", syn and bool(pcts) and all(a < b for a, b in zip(pcts, pcts[1:])),
+            f"synthetic(dup/decrease/overshoot/N-A)={fpp} real_events={len(pcts)} err={err}")
+        rc0, z = fake(0)
+        end = bool(pcts) and pcts[-1] == 100.0 and evs[-1]["type"] == "done" and evs[-1]["output"] == str(res)
+        row("P03-PROGRESS-02 ends at 100", end and rc0 == 0 and [e["pct"] for e in z] == [100.0],
+            f"last={pcts[-1:]} zero_duration={[e['pct'] for e in z]}")
+        keys = all(set(e) == {"type", "ts", "pct", "t_out", "fps", "eta"} for e in prog + fp)
+        some = any(e["t_out"] is not None and e["fps"] is not None and e["eta"] is not None for e in prog + fp)
+        row("P03-PROGRESS-03 fields", keys and some and valid(evs), f"events={len(evs)} progress={len(prog)}")
+    except BaseException as e:
+        rec("P03-PROGRESS-01..03", "FAIL", repr(e))
+    gskip = _st_golden_status()
+    if gskip:
+        rec("P03-GOLDEN-01 render with events vs golden", "SKIP", gskip)
+    elif not out.is_file():
+        rec("P03-GOLDEN-01 render with events vs golden", "FAIL", "no render to compare")
+    else:
+        d = _st_frame_diffs(out, tmp, "p03")
+        row("P03-GOLDEN-01 render with events vs golden", max(d) < 1.0, "diff @0.5/1.5/2.5 = " + " / ".join(f"{x:.3f}" for x in d))
+    try:
+        tok, ctx = ev.CancelToken(), None
+        ctx = ev.RunContext(None, tok)
+        threading.Timer(0.5, tok.cancel).start()
+        t0, hit = time.time(), False
+        try:
+            with open(tmp / "p03_c1.log", "w") as lf:
+                _rn._run_with_progress([sys.executable, "-c", "import time\nprint('progress=continue', flush=True)\ntime.sleep(60)"],
+                                       lf, ctx, 10.0, 0.0, 100.0)
+        except ev.RenderCancelled:
+            hit = True
+        dt = time.time() - t0
+        row("P03-CANCEL-01 cancel stops ffmpeg < 3 s", hit and dt < 3.0, f"cancelled after {dt:.2f}s")
+    except BaseException as e:
+        rec("P03-CANCEL-01 cancel stops ffmpeg < 3 s", "FAIL", repr(e))
+    try:
+        tok, e2, got = ev.CancelToken(), [], {}
+
+        def cb(e):
+            e2.append(e)
+            if e["type"] == "progress" and "t" not in got:
+                got["t"] = time.time()
+                tok.cancel()
+        o3, code = tmp / "p03_cancel.mp4", None
+        try:
+            _api.render_job(_st_job(A, 1, o3), on_event=cb, cancel=tok)
+        except EngineError as e:
+            code = e.code
+        dt = time.time() - got.get("t", time.time())
+        t_pre, e0, c0 = ev.CancelToken(), [], None
+        t_pre.cancel()
+        try:
+            _api.render_job(_st_job(A, 1, tmp / "p03_pre.mp4"), on_event=e0.append, cancel=t_pre)
+        except EngineError as e:
+            c0 = e.code
+        ok = (code == "CANCELLED" and "t" in got and dt < 3.0 and not left() and not o3.is_file()
+              and not o3.with_suffix(".ffmpeg.log").exists() and e2[-1]["type"] == "error" and e2[-1]["code"] == "CANCELLED"
+              and not any(e["type"] == "done" for e in e2) and c0 == "CANCELLED" and e0[-1]["type"] == "error")
+        row("P03-CANCEL-02 cancel removes temp dirs", ok, f"code={code} stop={dt:.2f}s leftovers={left()} pre-cancel={c0}")
+    except BaseException as e:
+        rec("P03-CANCEL-02 cancel removes temp dirs", "FAIL", repr(e))
+    try:
+        class Stubborn:
+            killed = terminated = False
+
+            def poll(self):
+                return 0 if self.killed else None
+
+            def terminate(self):
+                self.terminated = True
+
+            def kill(self):
+                self.killed = True
+
+            def wait(self, timeout=None):
+                if self.killed:
+                    return 0
+                time.sleep(timeout or 0.05)
+                raise subprocess.TimeoutExpired("stub", timeout)
+        s, t0 = Stubborn(), time.time()
+        how = _rn._stop_process(s)
+        dt = time.time() - t0
+        row("P03-CANCEL-03 kill after 2 s", how == "killed" and s.terminated and s.killed and 1.9 <= dt < 3.0, f"{how} after {dt:.2f}s")
+    except BaseException as e:
+        rec("P03-CANCEL-03 kill after 2 s", "FAIL", repr(e))
+    try:
+        e4, buf = [], io.StringIO()
+        _s3._MSGS.clear()
+        _w4.t4_warn_reset()
+        _WARNED.clear()
+        with contextlib.redirect_stdout(buf):
+            with ev.RunContext(e4.append, None).activate():
+                for _ in range(2):
+                    _s3.t3_warn("[fonts] p03 t3 test")
+                    _w4.t4_warn("p03 t4 test")
+                print("   [!] p03 general test")
+                _warn("p03 shared test")
+                print("   [!] p03 shared test")
+        w = [(e["message"], e["source"]) for e in e4 if e["type"] == "warning"]
+        row("P03-WARN-01 T3 warning event", w.count(("[fonts] p03 t3 test", "t3")) == 1, f"warnings={w}")
+        row("P03-WARN-02 T4 warning event", w.count(("p03 t4 test", "t4")) == 1, f"warnings={w}")
+        row("P03-WARN-03 [!] warning events (no duplicates)",
+            w.count(("p03 general test", "engine")) == 1 and [m for m, _s in w].count("p03 shared test") == 1 and valid(e4),
+            f"warnings={w}")
+    except BaseException as e:
+        rec("P03-WARN-01..03", "FAIL", repr(e))
+    try:
+        e5, e6, code, c6 = [], [], None, None
+        try:
+            _api.render_job(dict(_st_job(A, 1, tmp / "p03_err.mp4"), video=str(tmp / "nope.mp4")), on_event=e5.append)
+        except EngineError as e:
+            code = e.code
+        try:
+            _api.render_job("x", on_event=e6.append)
+        except EngineError as e:
+            c6 = e.code
+        er = [e for e in e5 if e["type"] == "error"]
+        ok = (len(er) == 1 and er[0]["code"] == code == "RENDER_FAILED" and er[0]["message"] and e5[-1] is er[0]
+              and c6 == "JOB_INVALID" and e6[-1]["code"] == c6 and e6[-1]["message"] and valid(e5 + e6) and not left())
+        row("P03-ERROR-01 error events carry code + message", ok, f"codes={code},{c6} msg={er and er[0]['message'][:60]}")
+        got = None
+
+        def boom(e):
+            if e["type"] == "progress":
+                raise RuntimeError("p03 boom")
+        try:
+            _api.render_job(_st_job(A, 1, tmp / "p03_cb.mp4"), on_event=boom)
+        except RuntimeError as e:
+            got = str(e)
+        row("P03-ERROR-02 callback error re-raised, ffmpeg stopped, temp removed", got == "p03 boom" and not left(),
+            f"got={got} leftovers={left()}")
+    except BaseException as e:
+        rec("P03-ERROR-01..02", "FAIL", repr(e))
+    try:
+        o2, buf, nb = tmp / "p03_plain.mp4", io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            _api.render_job(_st_job(A, 1, o2, preview=1.0))
+        _s3._MSGS.clear()
+        with contextlib.redirect_stdout(nb):
+            _s3.t3_warn("[fonts] p03 no callback")
+        r = subprocess.run([sys.executable, "-c", "import sys, mt.render, mt.flow; print('mt.engine.events' in sys.modules)"],
+                           cwd=str(BASE), capture_output=True, text=True, timeout=60)
+        txt = buf.getvalue()
+        ok = (o2.is_file() and "Pass 2/2" in txt and "Done in" in txt and ev.current() is None
+              and "p03 no callback" in nb.getvalue() and r.stdout.strip() == "False")
+        row("P03-COMPAT-01 on_event=None keeps CLI behaviour", ok, f"printed={'Done in' in txt} cli_imports_events={r.stdout.strip()}")
+    except BaseException as e:
+        rec("P03-COMPAT-01 on_event=None keeps CLI behaviour", "FAIL", repr(e))
+
+
 def _entry_doc():
     import ast
     return ast.get_docstring(ast.parse(_SCRIPT.read_text(encoding="utf-8")))

@@ -68,7 +68,10 @@ def t3_warn(msg):
     """Print a [!] message once per render (layout items are rebuilt per segment, so the same warning would repeat hundreds of times)."""
     if msg not in _MSGS:
         _MSGS.add(msg)
-        print(msg)
+        import sys
+        _ev = sys.modules.get("mt.engine.events")          # only present when the engine API is in use (never in the CLI)
+        if not (_ev and _ev.emit_warning(msg, "t3")):
+            print(msg)
 
 
 def t3_font(role, text="", overrides=None):
