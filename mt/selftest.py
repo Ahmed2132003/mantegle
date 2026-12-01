@@ -41,6 +41,111 @@ def selftest_check(name):
     return deco
 
 
+@selftest_check("P04: schema, migrations, versioning")
+def _selftest_p04(rec, quiet, feed, A, tmp):
+    import copy
+    import json as _json
+    from mt import render as _rn
+    from mt.engine import EngineError
+    from mt.engine import api as _api
+    from mt.engine import schema as _sc
+
+    def row(name, ok, info=""):
+        rec(name, "PASS" if ok else "FAIL", info)
+
+    def errs(cfg):
+        return [i for i in _sc.validate_job(cfg) if i.severity == "error"]
+
+    base = {"canvas": [1080, 1920], "output": "o.mp4"}
+    legacy = {"template_id": 3, "canvas": [1080, 1920], "output": "o.mp4", "background": {"type": "tech"}}
+    try:
+        row("P04-SCHEMA-01 valid base job", errs(base) == [] and errs(dict(base, schema_version=1, template_id=2)) == [],
+            str(errs(base)))
+    except BaseException as e:
+        rec("P04-SCHEMA-01 valid base job", "FAIL", repr(e))
+    try:
+        codes = {(i.path, i.code) for i in errs({})}
+        row("P04-SCHEMA-02 missing keys", {("canvas", "MISSING_KEY"), ("output", "MISSING_KEY")} <= codes, str(codes))
+    except BaseException as e:
+        rec("P04-SCHEMA-02 missing keys", "FAIL", repr(e))
+    try:
+        row("P04-SCHEMA-03 unknown keys accepted",
+            errs(dict(base, zzz=1, t9={"a": [1]}, video_box={"x": 1})) == [])
+    except BaseException as e:
+        rec("P04-SCHEMA-03 unknown keys accepted", "FAIL", repr(e))
+    try:
+        junk = [None, 5, "x", [], b"x", {"canvas": "bad"}, {"canvas": [1], "output": 3, "layers": "x"},
+                {"schema_version": "a"}, {"schema_version": 99, "canvas": [1, 1], "output": "o"}]
+        res = [_sc.validate_job(j) for j in junk]
+        row("P04-SCHEMA-04 junk -> Issues", all(res) and all(isinstance(i, _sc.Issue) for r in res for i in r)
+            and any(i.code == "FUTURE_SCHEMA_VERSION" for i in res[-1]))
+    except BaseException as e:
+        rec("P04-SCHEMA-04 junk -> Issues", "FAIL", repr(e))
+    try:
+        keep = copy.deepcopy(legacy)
+        m = _sc.migrate(legacy)
+        t3 = _sc.migrate(dict(legacy, t3={}))
+        bg3 = _sc.migrate(dict(legacy, background={"type": "t3"}))
+        p = tmp / "p04_legacy.json"
+        p.write_text(_json.dumps(legacy), encoding="utf-8")
+        loaded = _rn._load_job(str(p))
+        row("P04-MIGRATION-01 legacy template-id", m["template_id"] == 4 and t3["template_id"] == 3
+            and bg3["template_id"] == 3 and legacy == keep and loaded["template_id"] == 4)
+    except BaseException as e:
+        rec("P04-MIGRATION-01 legacy template-id", "FAIL", repr(e))
+    try:
+        m1 = _sc.migrate(legacy)
+        row("P04-MIGRATION-02 idempotent", _sc.migrate(m1) == m1 and m1["schema_version"] == 1)
+    except BaseException as e:
+        rec("P04-MIGRATION-02 idempotent", "FAIL", repr(e))
+    try:
+        cur = dict(legacy, schema_version=1)
+        fut = _sc.migrate(dict(base, schema_version=99))
+        row("P04-MIGRATION-03 current/future unchanged", _sc.migrate(cur) == cur and fut["schema_version"] == 99)
+    except BaseException as e:
+        rec("P04-MIGRATION-03 current/future unchanged", "FAIL", repr(e))
+    try:
+        p = tmp / "p04_nover.json"
+        p.write_text(_json.dumps(base), encoding="utf-8")
+        row("P04-VERSION-01 load stamps", _rn._load_job(str(p))["schema_version"] == 1
+            and _api.load_job(p)["schema_version"] == 1)
+    except BaseException as e:
+        rec("P04-VERSION-01 load stamps", "FAIL", repr(e))
+    try:
+        src = dict(base, schema_version=0)
+        st = _sc.stamp(src)
+        row("P04-VERSION-02 save stamps", st["schema_version"] == 1 and list(st)[0] == "schema_version"
+            and src["schema_version"] == 0 and _sc.stamp(st) == st)
+    except BaseException as e:
+        rec("P04-VERSION-02 save stamps", "FAIL", repr(e))
+    try:
+        root = Path(__file__).resolve().parents[1]
+        files = sorted(root.glob("selftest_golden*/*_job*.json"))
+        bad = {}
+        for f in files:
+            e = errs(_json.loads(f.read_text(encoding="utf-8-sig")))
+            if e:
+                bad[f.name] = [tuple(i)[:3] for i in e]
+        row("P04-GOLDEN-01 golden jobs validate", bool(files) and not bad, f"{len(files)} files, bad={bad}")
+    except BaseException as e:
+        rec("P04-GOLDEN-01 golden jobs validate", "FAIL", repr(e))
+    try:
+        d = {"template_id": 3, "canvas": [1, 1], "output": "o"}
+        r = _api.load_job(d)
+        fp = tmp / "p04_future.json"
+        fp.write_text(_json.dumps(dict(base, schema_version=99)), encoding="utf-8")
+        codes = []
+        for bad_in in (tmp / "p04_missing.json", fp):
+            try:
+                _api.load_job(bad_in)
+            except EngineError as e:
+                codes.append(e.code)
+        row("P04-COMPAT-01 facade contract", r == d and r is not d and codes == ["JOB_NOT_FOUND", "JOB_INVALID"],
+            str(codes))
+    except BaseException as e:
+        rec("P04-COMPAT-01 facade contract", "FAIL", repr(e))
+
+
 @selftest_check("ENG-1: engine facade")
 def _selftest_eng1(rec, quiet, feed, A, tmp):
     from mt.common import ask as _ask

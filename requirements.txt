@@ -2,6 +2,8 @@
 # Runtime dependencies (FFmpeg is a system tool, not a pip package).
 # NOT INSTALLED where this was generated (imported by 8 file(s)): arabic-reshaper
 fonttools==4.65.0
+# job validation (mt/engine/schema.py)
+jsonschema>=4.0,<5
 # optional: only Template 2's faster audio waveform (the code falls back without it)
 numpy==2.2.6
 pillow==12.3.0

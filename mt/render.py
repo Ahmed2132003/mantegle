@@ -187,9 +187,11 @@ def _load_job(path):
         job = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         if not isinstance(job, dict):
             raise TypeError("the job file must hold one JSON object {...}")
-        if (isinstance(job, dict) and job.get("template_id") == 3 and "t3" not in job
-                and (job.get("background") or {}).get("type") != "t3"):
-            job["template_id"] = 4      # jobs saved before S4 used id 3 for Custom; real Template 3 jobs carry cfg["t3"]
+        from mt.engine.schema import SCHEMA_VERSION, migrate     # lazy import: mt.engine imports mt.render
+        job = migrate(job)      # versioned migrations (legacy template-id fix, ...) + schema_version stamp
+        if job["schema_version"] > SCHEMA_VERSION:
+            raise TypeError(f"the job file uses schema_version {job['schema_version']}, "
+                            f"newer than this program supports ({SCHEMA_VERSION})")
         if job.get("template_id") == 5:                 # Template 4: no 'video' -> a clear message, no 'output' -> <video>_edited.mp4
             if not job.get("video"):
                 raise KeyError("video")

@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Montage job (base keys)",
+  "description": "Base structure of a persisted job. Permissive: unknown keys (per-template namespaces such as t2/t4, cards, video_box, ...) are accepted.",
+  "type": "object",
+  "required": ["canvas", "output"],
+  "additionalProperties": true,
+  "properties": {
+    "schema_version": {"type": "integer", "minimum": 1},
+    "template_id": {"type": "integer"},
+    "canvas": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 1}},
+    "video": {"type": ["string", "null"]},
+    "captions": {"type": "array", "items": {"type": "object"}},
+    "background": {"type": ["object", "null"]},
+    "layers": {"type": "array"},
+    "texts": {"type": "array", "items": {"type": "object"}},
+    "elements": {"type": "array", "items": {"type": "object"}},
+    "output": {"type": "string"}
+  }
+}

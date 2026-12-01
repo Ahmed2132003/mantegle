@@ -60,7 +60,8 @@ def recap_and_confirm(cfg, mode):
     job_path = Path(cfg["output"]).with_name(Path(cfg["output"]).stem + "_job.json")
     try:
         job_path.parent.mkdir(parents=True, exist_ok=True)
-        job_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+        from mt.engine.schema import stamp as _p04_stamp
+        job_path.write_text(json.dumps(_p04_stamp(cfg), ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"(settings saved to {job_path.name} - re-run later with:  python montage.py --job \"{job_path}\")")
     except Exception:
         pass
