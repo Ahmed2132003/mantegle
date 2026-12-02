@@ -1,13 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { App } from './App';
 
-export function App() {
-  return (
-    <main>
-      <h1>Mantegle</h1>
-    </main>
-  );
-}
+export { App };
 
 const rootEl = document.getElementById('root');
 if (rootEl) {

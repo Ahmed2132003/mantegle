@@ -1,0 +1,92 @@
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import './i18n';
+import './styles/theme.css';
+import {
+  InspectorPanel,
+  MediaPanel,
+  MenuBar,
+  PreviewPanel,
+  TimelinePanel,
+} from './components/Panels';
+import { Splitter, clamp } from './components/Splitter';
+
+const MIN_SIDE = 200;
+const MIN_CENTER = 360;
+const MIN_TIMELINE = 120;
+const MIN_PREVIEW = 200;
+const SPLIT = 6; // keep equal to --splitter-size
+const MENUBAR_H = 40; // keep equal to --menubar-h
+
+interface Sizes {
+  left: number;
+  right: number;
+  timeline: number;
+}
+
+function useViewport() {
+  const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
+  useEffect(() => {
+    const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  return vp;
+}
+
+export function App() {
+  const { t } = useTranslation();
+  const { w, h } = useViewport();
+  const [sizes, setSizes] = useState<Sizes>({ left: 260, right: 280, timeline: 200 });
+
+  // Effective sizes are re-clamped on every render so a window resize never
+  // leaves the preview or timeline below a usable size.
+  const left = clamp(sizes.left, MIN_SIDE, w - MIN_SIDE - 2 * SPLIT - MIN_CENTER);
+  const right = clamp(sizes.right, MIN_SIDE, w - left - 2 * SPLIT - MIN_CENTER);
+  const timelineMax = h - MENUBAR_H - MIN_PREVIEW - SPLIT;
+  const timeline = clamp(sizes.timeline, MIN_TIMELINE, timelineMax);
+
+  const set = (key: keyof Sizes) => (value: number) => setSizes((s) => ({ ...s, [key]: value }));
+
+  return (
+    <div className="shell" data-testid="app-shell">
+      <MenuBar />
+      <div className="shell__body">
+        <div className="shell__top">
+          <MediaPanel style={{ width: left }} />
+          <Splitter
+            testId="media-splitter"
+            axis="col"
+            value={left}
+            min={MIN_SIDE}
+            max={w - right - 2 * SPLIT - MIN_CENTER}
+            label={t('splitter.media')}
+            onChange={set('left')}
+          />
+          <PreviewPanel />
+          <Splitter
+            testId="inspector-splitter"
+            axis="col"
+            invert
+            value={right}
+            min={MIN_SIDE}
+            max={w - left - 2 * SPLIT - MIN_CENTER}
+            label={t('splitter.inspector')}
+            onChange={set('right')}
+          />
+          <InspectorPanel style={{ width: right }} />
+        </div>
+        <Splitter
+          testId="timeline-splitter"
+          axis="row"
+          value={timeline}
+          min={MIN_TIMELINE}
+          max={timelineMax}
+          label={t('splitter.timeline')}
+          onChange={set('timeline')}
+        />
+        <TimelinePanel style={{ height: timeline }} />
+      </div>
+    </div>
+  );
+}

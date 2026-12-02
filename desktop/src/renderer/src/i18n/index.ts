@@ -1,0 +1,96 @@
+import i18n from 'i18next';
+import { initReactI18next } from 'react-i18next';
+
+export type AppLanguage = 'en' | 'ar';
+export const LANGUAGE_STORAGE_KEY = 'mantegle.language';
+
+const en = {
+  menu: { file: 'File', edit: 'Edit', view: 'View', help: 'Help' },
+  panel: {
+    media: 'Media & Templates',
+    mediaHint: 'Media and templates will appear here',
+    preview: 'Preview',
+    previewHint: 'Preview area',
+    inspector: 'Inspector',
+    inspectorHint: 'Select an item to see its properties',
+    timeline: 'Timeline',
+    timelineHint: 'Timeline placeholder',
+  },
+  splitter: {
+    media: 'Resize media panel',
+    inspector: 'Resize inspector panel',
+    timeline: 'Resize timeline',
+  },
+  language: { other: 'العربية', switchTo: 'Switch language' },
+};
+
+const ar = {
+  menu: { file: 'ملف', edit: 'تحرير', view: 'عرض', help: 'مساعدة' },
+  panel: {
+    media: 'الوسائط والقوالب',
+    mediaHint: 'ستظهر الوسائط والقوالب هنا',
+    preview: 'المعاينة',
+    previewHint: 'منطقة المعاينة',
+    inspector: 'الخصائص',
+    inspectorHint: 'اختر عنصرًا لعرض خصائصه',
+    timeline: 'الخط الزمني',
+    timelineHint: 'مكان الخط الزمني',
+  },
+  splitter: {
+    media: 'تغيير حجم لوحة الوسائط',
+    inspector: 'تغيير حجم لوحة الخصائص',
+    timeline: 'تغيير حجم الخط الزمني',
+  },
+  language: { other: 'English', switchTo: 'تبديل اللغة' },
+};
+
+function isLanguage(value: unknown): value is AppLanguage {
+  return value === 'en' || value === 'ar';
+}
+
+export function readStoredLanguage(): AppLanguage {
+  try {
+    const stored = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    if (isLanguage(stored)) return stored;
+  } catch {
+    // storage unavailable: fall back to English
+  }
+  return 'en';
+}
+
+export function applyDocumentLanguage(lng: AppLanguage): void {
+  const root = document.documentElement;
+  root.lang = lng;
+  root.dir = lng === 'ar' ? 'rtl' : 'ltr';
+}
+
+const initial = readStoredLanguage();
+
+void i18n.use(initReactI18next).init({
+  resources: { en: { translation: en }, ar: { translation: ar } },
+  lng: initial,
+  fallbackLng: 'en',
+  interpolation: { escapeValue: false },
+  initImmediate: false,
+  react: { useSuspense: false },
+});
+
+applyDocumentLanguage(initial);
+i18n.on('languageChanged', (lng: string) => {
+  if (isLanguage(lng)) applyDocumentLanguage(lng);
+});
+
+export async function setLanguage(lng: AppLanguage): Promise<void> {
+  try {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lng);
+  } catch {
+    // storage unavailable: the language still switches for this session
+  }
+  applyDocumentLanguage(lng);
+  await i18n.changeLanguage(lng);
+}
+
+/** Translation helper; a missing key renders as the key itself (never throws). */
+export const t = i18n.t.bind(i18n);
+
+export default i18n;

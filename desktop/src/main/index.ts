@@ -1,10 +1,14 @@
 import { app, BrowserWindow, dialog } from 'electron';
 import { join } from 'node:path';
+import { installAppMenu } from './menu';
 
 async function createWindow(): Promise<void> {
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
+    minWidth: 960,
+    minHeight: 600,
+    autoHideMenuBar: true,
     show: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -32,6 +36,7 @@ function start(): void {
 }
 
 app.whenReady().then(() => {
+  installAppMenu();
   start();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) start();
