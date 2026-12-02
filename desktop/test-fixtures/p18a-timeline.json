@@ -1,0 +1,60 @@
+{
+  "version": "mt-engine-p10.1",
+  "canvas": { "w": 100, "h": 200 },
+  "duration": 5,
+  "video_box": { "x": 0, "y": 0, "w": 100, "h": 200 },
+  "background": { "type": "color", "value": "#000000" },
+  "background_png": "bg.png",
+  "foreground_png": "fg.png",
+  "items": [
+    {
+      "id": "it000",
+      "sprite_png": "a.png",
+      "start": 0,
+      "end": 6,
+      "cx": 30,
+      "cy": 40,
+      "anim": "none",
+      "anim_dur": 0.6,
+      "out": false,
+      "opacity": 0.5,
+      "rtl": false,
+      "w": 20,
+      "h": 10
+    },
+    {
+      "id": "it001",
+      "sprite_png": "b.png",
+      "start": 1,
+      "end": 3,
+      "cx": 50,
+      "cy": 100,
+      "anim": "slide_up",
+      "anim_dur": 0.5,
+      "out": true,
+      "opacity": 1,
+      "rtl": false,
+      "w": 40,
+      "h": 20
+    }
+  ],
+  "caption_groups": [
+    {
+      "stream": 0,
+      "ref": "box",
+      "mode": "words",
+      "groups": [
+        {
+          "start": 1,
+          "end": 2,
+          "words": [
+            ["hello", false],
+            ["world", true]
+          ],
+          "text": "hello world"
+        }
+      ]
+    }
+  ],
+  "cache_dir": "."
+}
