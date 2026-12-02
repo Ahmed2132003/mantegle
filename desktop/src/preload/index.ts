@@ -1,7 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import { IPC_CHANNELS, matchesEventFilter } from '../shared/ipc';
-import type { MantegleApi, SidecarEvent, SidecarLogEntry } from '../shared/ipc';
+import type {
+  MantegleApi,
+  MantegleProjectApi,
+  SidecarEvent,
+  SidecarLogEntry,
+} from '../shared/ipc';
 
 // Subscription helper: the IpcRendererEvent is never handed to the renderer.
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
@@ -27,3 +32,9 @@ const api: MantegleApi = {
   getLogs: () => ipcRenderer.invoke(IPC_CHANNELS.sidecarLogs),
 };
 contextBridge.exposeInMainWorld('mantegle', api);
+
+// Project persistence: a second narrow surface (typed method allowlist enforced in the main process).
+const projectApi: MantegleProjectApi = {
+  invoke: (method, params) => ipcRenderer.invoke(IPC_CHANNELS.projectInvoke, method, params),
+};
+contextBridge.exposeInMainWorld('mantegleProject', projectApi);

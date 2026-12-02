@@ -10,6 +10,7 @@ import {
   TimelinePanel,
 } from './components/Panels';
 import { Splitter, clamp } from './components/Splitter';
+import { projectStore } from '../store';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -38,6 +39,16 @@ export function App() {
   const { t } = useTranslation();
   const { w, h } = useViewport();
   const [sizes, setSizes] = useState<Sizes>({ left: 260, right: 280, timeline: 200 });
+
+  // Project persistence: load the recent list and save any pending autosave when the window closes.
+  useEffect(() => {
+    void projectStore.getState().loadRecent();
+    const onClose = () => {
+      void projectStore.getState().flush();
+    };
+    window.addEventListener('beforeunload', onClose);
+    return () => window.removeEventListener('beforeunload', onClose);
+  }, []);
 
   // Effective sizes are re-clamped on every render so a window resize never
   // leaves the preview or timeline below a usable size.

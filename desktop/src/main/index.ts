@@ -1,8 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join, resolve } from 'node:path';
-import { IPC_CHANNELS, isRpcMethod } from '../shared/ipc';
-import type { RpcOutcome } from '../shared/ipc';
+import { IPC_CHANNELS, isProjectMethod, isRpcMethod } from '../shared/ipc';
+import type { ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
+import { ProjectError } from './project/format';
+import { ProjectService } from './project/service';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
 
 let sidecar: SidecarManager | null = null;
@@ -37,6 +39,78 @@ const fail = (code: string, message: string): RpcOutcome<never> => ({
   ok: false,
   error: { code, message },
 });
+
+async function pickProjectPath(kind: 'open' | 'save'): Promise<string | null> {
+  if (kind === 'open') {
+    const r = await dialog.showOpenDialog({
+      title: 'Open Mantegle project',
+      properties: ['openDirectory'],
+    });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  }
+  const r = await dialog.showSaveDialog({
+    defaultPath: 'Untitled.mtproj',
+    filters: [{ name: 'Mantegle project', extensions: ['mtproj'] }],
+  });
+  return r.canceled ? null : (r.filePath ?? null);
+}
+
+async function runProject(
+  service: ProjectService,
+  method: ProjectMethodName,
+  p: Record<string, unknown>,
+): Promise<unknown> {
+  const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+  const project = p['project'] as ProjectData;
+  switch (method) {
+    case 'create': {
+      const path = str(p['path']) ?? (await pickProjectPath('save'));
+      return path === null ? null : service.create(path, p['project'] as ProjectData | undefined);
+    }
+    case 'open': {
+      const path = str(p['path']) ?? (await pickProjectPath('open'));
+      return path === null ? null : service.open(path);
+    }
+    case 'save':
+      return service.save(project);
+    case 'saveAs': {
+      const path = str(p['path']) ?? (await pickProjectPath('save'));
+      return path === null ? null : service.saveAs(project, path);
+    }
+    case 'recent':
+      return service.recent();
+    case 'checkMedia':
+      return service.checkMedia(project);
+    case 'relink':
+      return service.relink(project, String(p['id']), String(p['path']));
+  }
+}
+
+// Project IPC lives on its own channel; it never touches the sidecar RPC handlers above.
+function registerProjectIpc(): void {
+  const service = new ProjectService({
+    recentFile: join(app.getPath('userData'), 'recent-projects.json'),
+  });
+  ipcMain.handle(
+    IPC_CHANNELS.projectInvoke,
+    async (_e, method: unknown, params: unknown): Promise<RpcOutcome<unknown>> => {
+      if (!isProjectMethod(method)) return fail('METHOD_NOT_FOUND', 'project method is not allowed');
+      if (
+        params !== undefined &&
+        (typeof params !== 'object' || params === null || Array.isArray(params))
+      ) {
+        return fail('INVALID_PARAMS', 'params must be an object');
+      }
+      try {
+        const p = (params ?? {}) as Record<string, unknown>;
+        return { ok: true, result: await runProject(service, method, p) };
+      } catch (err) {
+        if (err instanceof ProjectError) return fail(err.code, err.message);
+        return fail('INTERNAL', String(err));
+      }
+    },
+  );
+}
 
 function startSidecar(): void {
   if (sidecar) return;
@@ -105,6 +179,7 @@ function start(): void {
 }
 
 app.whenReady().then(() => {
+  registerProjectIpc();
   installAppMenu();
   startSidecar();
   start();

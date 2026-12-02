@@ -6,6 +6,7 @@ export const IPC_CHANNELS = {
   sidecarEvent: 'mantegle:sidecar:event',
   sidecarLog: 'mantegle:sidecar:log',
   sidecarLogs: 'mantegle:sidecar:logs',
+  projectInvoke: 'mantegle:project:invoke',
 } as const;
 
 /** protocol_version this client speaks (docs/RPC.md). */
@@ -141,8 +142,92 @@ export interface MantegleApi {
   getLogs(): Promise<SidecarLogEntry[]>;
 }
 
+/** .mtproj project.json format version (bump together with a step in main/project/format.ts). */
+export const PROJECT_FORMAT_VERSION = 1;
+/** Job schema_version this client can open; mirrors mt.engine.schema.SCHEMA_VERSION. */
+export const ENGINE_SCHEMA_VERSION = 1;
+
+/** `path` is relative to the .mtproj folder (posix separators, '' = none); `originalPath` is absolute (relink fallback). */
+export interface MediaEntry {
+  id: string;
+  path: string;
+  originalPath: string;
+}
+export interface ProjectData {
+  version: number;
+  job: Obj;
+  ui: Obj;
+  media: MediaEntry[];
+}
+export interface MediaStatus {
+  id: string;
+  status: 'ok' | 'missing';
+  resolved: string | null;
+}
+export interface OpenResult {
+  folder: string;
+  project: ProjectData;
+  media: MediaStatus[];
+  warnings: string[];
+  migrated: boolean;
+}
+export interface SaveResult {
+  folder: string;
+  project: ProjectData;
+}
+export interface RecentProject {
+  path: string;
+  name: string;
+  openedAt: number;
+  exists: boolean;
+}
+
+export function emptyProject(): ProjectData {
+  return {
+    version: PROJECT_FORMAT_VERSION,
+    job: { schema_version: ENGINE_SCHEMA_VERSION },
+    ui: {},
+    media: [],
+  };
+}
+
+/** Project IPC (separate channel from RPC). A null result = the user cancelled a dialog. */
+export interface ProjectMethods {
+  create: { params: { path?: string; project?: ProjectData }; result: OpenResult | null };
+  open: { params: { path?: string }; result: OpenResult | null };
+  save: { params: { project: ProjectData }; result: SaveResult };
+  saveAs: { params: { project: ProjectData; path?: string }; result: SaveResult | null };
+  recent: { params: void; result: RecentProject[] };
+  checkMedia: { params: { project: ProjectData }; result: MediaStatus[] };
+  relink: { params: { project: ProjectData; id: string; path: string }; result: ProjectData };
+}
+export type ProjectMethodName = keyof ProjectMethods;
+
+export const PROJECT_METHODS = [
+  'create',
+  'open',
+  'save',
+  'saveAs',
+  'recent',
+  'checkMedia',
+  'relink',
+] as const satisfies readonly ProjectMethodName[];
+
+export function isProjectMethod(value: unknown): value is ProjectMethodName {
+  return typeof value === 'string' && (PROJECT_METHODS as readonly string[]).includes(value);
+}
+
+/** Exposed by the preload script as `window.mantegleProject` (kept apart from `window.mantegle`). */
+export interface MantegleProjectApi {
+  invoke<M extends ProjectMethodName>(
+    method: M,
+    params?: ProjectMethods[M]['params'],
+  ): Promise<RpcOutcome<ProjectMethods[M]['result']>>;
+}
+
 declare global {
   interface Window {
     mantegle?: MantegleApi;
+    mantegleProject?: MantegleProjectApi;
   }
 }
