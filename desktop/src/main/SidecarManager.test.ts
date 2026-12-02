@@ -50,7 +50,10 @@ const code = (p: Promise<unknown>) =>
     () => 'resolved',
     (e: unknown) => (e as SidecarError).code,
   );
-const logText = (m: SidecarManager) => m.getLogs().map((l) => l.message);
+// Windows pipes deliver python's stderr with CRLF; the framer splits on '\n' only,
+// so log lines keep a trailing '\r' and exact-match assertions below would miss them.
+const logText = (m: SidecarManager) =>
+  m.getLogs().map((l) => (l.message.endsWith('\r') ? l.message.slice(0, -1) : l.message));
 
 test('ndjson_partial_framing_reconstructs_message', () => {
   const f = new NdjsonFramer();
