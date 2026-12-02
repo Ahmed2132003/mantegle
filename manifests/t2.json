@@ -1,0 +1,53 @@
+{"manifest_version":1,"template_id":2,"key":"t2","name_ar":"سلسلة المبدع الليموني (القالب 2)","name_en":"Lime Creator Series (Template 2)","groups":[
+{"id":"video","number":1,"label_ar":"الفيديو","label_en":"Video","scope":"job","fields":[
+{"path":"video","type":"media","label_ar":"ملف الفيديو","label_en":"Video file","default":""}]},
+{"id":"srt","number":2,"label_ar":"ملف الترجمة (SRT)","label_en":"Captions file (SRT)","scope":"job","fields":[
+{"path":"captions[].srt","type":"media","label_ar":"ملف SRT","label_en":"SRT file","default":""}]},
+{"id":"identity","number":3,"label_ar":"الهوية والرأس والعنوان","label_en":"Identity, header and headline","scope":"template","fields":[
+{"path":"accent","type":"color","label_ar":"لون التمييز","label_en":"Accent color","default":null},
+{"path":"logo","type":"text","label_ar":"رمز الشعار","label_en":"Logo glyph","default":"</>"},
+{"path":"name","type":"text","label_ar":"اسم الرأس","label_en":"Header name","default":"AHMED IBRAHIM"},
+{"path":"subtitle","type":"text","label_ar":"العنوان الفرعي","label_en":"Header subtitle","default":"WEB DEVELOPER · MOBILE DEVELOPER · AI AUTOMATION"},
+{"path":"pill","type":"text","label_ar":"نص الكبسولة","label_en":"Top-right pill","default":"CREATOR SERIES"},
+{"path":"line1","type":"text","label_ar":"سطر العنوان 1","label_en":"Headline line 1","default":"BUILDING DIGITAL"},
+{"path":"line2","type":"text","label_ar":"سطر العنوان 2","label_en":"Headline line 2","default":"EXPERIENCES"}]},
+{"id":"frame","number":4,"label_ar":"الإطار وأجزاء التصميم","label_en":"Frame and design parts","scope":"template","fields":[
+{"path":"radius","type":"number","label_ar":"استدارة النافذة","label_en":"Window corner radius","default":28,"min":0,"max":90},
+{"path":"border","type":"number","label_ar":"سمك الحد","label_en":"Border width","default":5,"min":1,"max":20},
+{"path":"show_bg_shapes","type":"bool","label_ar":"أشكال الخلفية","label_en":"Background shapes","default":true},
+{"path":"show_dots","type":"bool","label_ar":"شبكات النقاط","label_en":"Dot grids","default":true},
+{"path":"show_header","type":"bool","label_ar":"الرأس","label_en":"Header","default":true},
+{"path":"show_pill","type":"bool","label_ar":"الكبسولة","label_en":"Pill","default":true},
+{"path":"show_headline","type":"bool","label_ar":"العنوان","label_en":"Headline","default":true}]},
+{"id":"box","number":5,"label_ar":"نافذة الفيديو","label_en":"Video window","scope":"job","fields":[
+{"path":"video_box.x","type":"number","label_ar":"الموضع الأفقي","label_en":"Left position","default":110},
+{"path":"video_box.y","type":"number","label_ar":"الموضع الرأسي","label_en":"Top position","default":352},
+{"path":"video_box.w","type":"number","label_ar":"العرض","label_en":"Width","default":802,"min":1},
+{"path":"video_box.h","type":"number","label_ar":"الارتفاع","label_en":"Height","default":932,"min":1},
+{"path":"video_box.mode","type":"enum","label_ar":"احتواء الفيديو","label_en":"Video fit","default":"fill","options":["fit","fill"]}]},
+{"id":"panels","number":6,"label_ar":"اللوحات","label_en":"Panels","scope":"template","fields":[
+{"path":"about_on","type":"bool","label_ar":"كتلة عني","label_en":"ABOUT ME block","default":true},
+{"path":"about_anim","type":"text","label_ar":"حركة كتلة عني","label_en":"ABOUT animation","default":"fade","visibleIf":{"path":"about_on","eq":true}},
+{"path":"about_anim_dur","type":"number","label_ar":"مدة حركة كتلة عني","label_en":"ABOUT animation duration","default":0.4,"min":0.05,"max":3,"visibleIf":{"path":"about_on","eq":true}},
+{"path":"about","type":"list","label_ar":"حالات كتلة عني","label_en":"ABOUT states","default":null,"advanced":"raw-json","visibleIf":{"path":"about_on","eq":true}},
+{"path":"panel","type":"text","label_ar":"اللوحة السفلية","label_en":"Bottom info panel","default":null,"advanced":"raw-json"}]},
+{"id":"chapters","number":7,"label_ar":"وسوم الفصول","label_en":"Chapter tags","scope":"template","gate":"chapters_on","fields":[
+{"path":"chapters_on","type":"bool","label_ar":"إظهار الفصول","label_en":"Show chapters","default":true},
+{"path":"chapter_anim","type":"text","label_ar":"حركة تغيير الفصل","label_en":"Chapter animation","default":"slide_up"},
+{"path":"chapter_anim_dur","type":"number","label_ar":"مدة الحركة","label_en":"Animation duration","default":0.35,"min":0.05,"max":3},
+{"path":"chapters","type":"list","label_ar":"الفصول","label_en":"Chapters","default":null,"advanced":"raw-json"}]},
+{"id":"cards","number":8,"label_ar":"البطاقات العائمة","label_en":"Floating cards","scope":"template","gate":"cards_on","fields":[
+{"path":"cards_on","type":"bool","label_ar":"استخدام البطاقات","label_en":"Use cards","default":true},
+{"path":"card_rot","type":"number","label_ar":"ميل البطاقة","label_en":"Card tilt","default":4.0,"min":-25,"max":25},
+{"path":"card_anim_dur","type":"number","label_ar":"مدة دخول البطاقة","label_en":"Card slide-in time","default":0.5,"min":0.05,"max":3},
+{"path":"cards","type":"list","label_ar":"البطاقات","label_en":"Cards","default":null,"advanced":"raw-json"}]},
+{"id":"extras","number":9,"label_ar":"النصوص والعناصر والطبقات","label_en":"Texts, elements and layers","scope":"job","fields":[
+{"path":"texts","type":"list","label_ar":"النصوص","label_en":"Texts","default":[],"advanced":"raw-json"},
+{"path":"elements","type":"list","label_ar":"العناصر","label_en":"Elements","default":[],"advanced":"raw-json"},
+{"path":"layers","type":"list","label_ar":"طبقات القالب","label_en":"Template layers","default":[],"advanced":"raw-json"},
+{"path":"video_layers","type":"list","label_ar":"طبقات الفيديو","label_en":"Video layers","default":[],"advanced":"raw-json"}]},
+{"id":"split","number":10,"label_ar":"تقسيم الشاشة","label_en":"Split screen","scope":"template","fields":[
+{"path":"split","type":"text","label_ar":"إعدادات التقسيم","label_en":"Split settings","default":null,"advanced":"raw-json"}]},
+{"id":"output","number":11,"label_ar":"الإخراج","label_en":"Output","scope":"job","fields":[
+{"path":"output","type":"text","label_ar":"ملف الإخراج","label_en":"Output file","default":""},
+{"path":"preview","type":"number","label_ar":"اختبار سريع (ثوانٍ)","label_en":"Quick test (seconds)","default":null,"min":0}]}]}

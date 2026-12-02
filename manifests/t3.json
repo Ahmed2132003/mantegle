@@ -1,0 +1,82 @@
+{"manifest_version":1,"template_id":3,"key":"t3","name_ar":"المحرر البرتقالي (القالب 3)","name_en":"Editorial Orange (Template 3)","groups":[
+{"id":"video","number":1,"label_ar":"الفيديو","label_en":"Video","scope":"job","fields":[
+{"path":"video","type":"media","label_ar":"ملف الفيديو","label_en":"Video file","default":""}]},
+{"id":"srt","number":2,"label_ar":"ملف الترجمة (SRT)","label_en":"Captions file (SRT)","scope":"job","fields":[
+{"path":"captions[].srt","type":"media","label_ar":"ملف SRT","label_en":"SRT file","default":""}]},
+{"id":"identity","number":3,"label_ar":"الهوية والرأس والتذييل","label_en":"Identity / header / footer","scope":"template","fields":[
+{"path":"accent","type":"color","label_ar":"لون التمييز","label_en":"Accent color","default":"#F56D1F"},
+{"path":"show_bg","type":"bool","label_ar":"إظهار تصميم الخلفية","label_en":"Show background design","default":true},
+{"path":"watermark","type":"bool","label_ar":"علامة الوجه المائية","label_en":"Face watermark","default":true,"visibleIf":{"path":"show_bg","eq":true}},
+{"path":"show_header","type":"bool","label_ar":"إظهار الرأس","label_en":"Show header","default":true},
+{"path":"name1","type":"text","label_ar":"الاسم - السطر 1","label_en":"Name line 1","default":"Ahmed","visibleIf":{"path":"show_header","eq":true}},
+{"path":"name2","type":"text","label_ar":"الاسم - السطر 2","label_en":"Name line 2","default":"Ibrahim","visibleIf":{"path":"show_header","eq":true}},
+{"path":"roles","type":"list","label_ar":"الأدوار","label_en":"Roles","default":["Web Developer","Mobile App Developer","AI Automation"],"max":3,"visibleIf":{"path":"show_header","eq":true}},
+{"path":"tagline","type":"text","label_ar":"الشعار أعلى اليمين","label_en":"Top-right tagline","default":"BUILD • INNOVATE • AUTOMATE","visibleIf":{"path":"show_header","eq":true}},
+{"path":"show_footer","type":"bool","label_ar":"إظهار التذييل","label_en":"Show footer","default":true},
+{"path":"footer","type":"text","label_ar":"كلمات التذييل","label_en":"Footer words","default":"DREAM • DEVELOP • DELIVER","visibleIf":{"path":"show_footer","eq":true}},
+{"path":"signature","type":"text","label_ar":"التوقيع","label_en":"Signature","default":"Ahmed Ibrahim","visibleIf":{"path":"show_footer","eq":true}}]},
+{"id":"headline","number":4,"label_ar":"العنوان الرئيسي","label_en":"Headline","scope":"template","gate":"show_headline","fields":[
+{"path":"show_headline","type":"bool","label_ar":"إظهار العنوان","label_en":"Show headline","default":true},
+{"path":"headline","type":"list","label_ar":"أسطر العنوان","label_en":"Headline lines","default":["BEYOND","THE","CODE."],"max":3},
+{"path":"headline_colors","type":"list","label_ar":"ألوان الأسطر","label_en":"Line colors","default":["cream","cream","accent"],"max":3},
+{"path":"headline_underline","type":"bool","label_ar":"خط تحت العنوان","label_en":"Underline","default":true},
+{"path":"tag_lines","type":"list","label_ar":"أسطر صغيرة","label_en":"Small tagline lines","default":["TECHNOLOGY","THAT MAKES","A DIFFERENCE"],"max":3}]},
+{"id":"frame","number":5,"label_ar":"شكل الإطار","label_en":"Frame style","scope":"template","fields":[
+{"path":"frame_style","type":"enum","label_ar":"شكل الإطار","label_en":"Frame style","default":"skewed","options":["skewed","straight"]},
+{"path":"frame_skew","type":"number","label_ar":"ميل الإطار","label_en":"Frame skew","default":1.0,"min":0,"max":1.5,"visibleIf":{"path":"frame_style","eq":"skewed"}},
+{"path":"video_fit","type":"enum","label_ar":"احتواء الفيديو","label_en":"Video fit","default":"fill","options":["fill","fit"]}]},
+{"id":"layout","number":6,"label_ar":"نمط التخطيط","label_en":"Layout mode","scope":"template","gate":"layout.on","fields":[
+{"path":"layout.on","type":"bool","label_ar":"تفعيل التخطيط المتحرك","label_en":"Use animated layout","default":false},
+{"path":"layout.mode","type":"enum","label_ar":"الوضع","label_en":"Mode","default":"auto","options":["auto","manual"]},
+{"path":"layout.events","type":"list","label_ar":"أحداث التخطيط","label_en":"Layout events","default":[],"advanced":"raw-json","visibleIf":{"path":"layout.mode","eq":"manual"}}]},
+{"id":"chapters","number":7,"label_ar":"وسوم الفصول","label_en":"Chapter tags","scope":"template","gate":"chapters_on","fields":[
+{"path":"chapters_on","type":"bool","label_ar":"إظهار الفصول","label_en":"Show chapters","default":true},
+{"path":"chapter_anim","type":"text","label_ar":"حركة تغيير الفصل","label_en":"Chapter animation","default":"slide_up"},
+{"path":"chapter_anim_dur","type":"number","label_ar":"مدة الحركة","label_en":"Animation duration","default":0.35,"min":0.05},
+{"path":"chapters","type":"list","label_ar":"الفصول","label_en":"Chapters","default":null,"advanced":"raw-json"}]},
+{"id":"captions","number":8,"label_ar":"الكابشن","label_en":"Captions","scope":"job","fields":[
+{"path":"captions","type":"list","label_ar":"إعدادات الكابشن","label_en":"Caption settings","default":null,"advanced":"raw-json"}]},
+{"id":"cards","number":9,"label_ar":"البطاقات العائمة","label_en":"Floating cards","scope":"template","gate":"cards_on","fields":[
+{"path":"cards_on","type":"bool","label_ar":"استخدام البطاقات","label_en":"Use cards","default":true},
+{"path":"cards","type":"list","label_ar":"البطاقات","label_en":"Cards","default":null,"advanced":"raw-json"},
+{"path":"card_rot","type":"number","label_ar":"ميل البطاقة","label_en":"Card tilt","default":3.0,"min":-15,"max":15},
+{"path":"card_skew","type":"number","label_ar":"انحراف البطاقة","label_en":"Card skew","default":0.03,"min":0,"max":0.12},
+{"path":"card_anim_dur","type":"number","label_ar":"مدة دخول البطاقة","label_en":"Card slide-in time","default":0.5,"min":0.1,"max":3}]},
+{"id":"strip","number":10,"label_ar":"شريط الصور","label_en":"Photo-tiles strip","scope":"template","gate":"strip.on","fields":[
+{"path":"strip.on","type":"bool","label_ar":"استخدام الشريط","label_en":"Use strip","default":false},
+{"path":"strip.stagger","type":"number","label_ar":"التتابع","label_en":"Stagger","default":0.12,"min":0,"max":1.5},
+{"path":"strip.anim","type":"text","label_ar":"الحركة","label_en":"Animation","default":"tile_up"},
+{"path":"strip.anim_dur","type":"number","label_ar":"مدة الحركة","label_en":"Animation duration","default":0.4,"min":0.1,"max":2},
+{"path":"strip.set_trans","type":"enum","label_ar":"تغيير المجموعة","label_en":"Set change","default":"slide","options":["slide","fade"]},
+{"path":"strip.slant","type":"number","label_ar":"الميل","label_en":"Slant","default":3.0,"min":0,"max":10},
+{"path":"strip.fit","type":"enum","label_ar":"احتواء الصورة","label_en":"Image fit","default":"contain","options":["contain","cover"]},
+{"path":"strip.sets","type":"list","label_ar":"مجموعات الصور","label_en":"Tile sets","default":[],"advanced":"raw-json"}]},
+{"id":"panel","number":11,"label_ar":"اللوحة السفلية","label_en":"Bottom panel","scope":"template","gate":"panel.on","fields":[
+{"path":"panel.on","type":"bool","label_ar":"استخدام اللوحة","label_en":"Use panel","default":false},
+{"path":"panel.start","type":"time","label_ar":"البداية","label_en":"Start","default":null,"min":0},
+{"path":"panel.trigger","type":"trigger","label_ar":"عبارة التفعيل","label_en":"Trigger phrase","default":""},
+{"path":"panel.end","type":"time","label_ar":"النهاية","label_en":"End","default":null,"min":0},
+{"path":"panel.left_title","type":"text","label_ar":"العنوان الأيسر","label_en":"Left title","default":"TEMPLATE VARIATIONS"},
+{"path":"panel.right_title","type":"text","label_ar":"العنوان الأيمن","label_en":"Right title","default":"KEY ANIMATIONS"},
+{"path":"panel.stagger","type":"number","label_ar":"التتابع","label_en":"Stagger","default":0.45,"min":0,"max":3},
+{"path":"panel.anim","type":"text","label_ar":"الحركة","label_en":"Animation","default":"fade"},
+{"path":"panel.anim_dur","type":"number","label_ar":"مدة الحركة","label_en":"Animation duration","default":0.3,"min":0.1,"max":2},
+{"path":"panel.reveal","type":"enum","label_ar":"ظهور الصفوف","label_en":"Rows reveal","default":"stagger","options":["stagger","trigger","all"]},
+{"path":"panel.thumbs","type":"list","label_ar":"الصور المصغرة","label_en":"Thumbnails","default":null,"advanced":"raw-json"},
+{"path":"panel.rows","type":"list","label_ar":"صفوف القائمة","label_en":"Checklist rows","default":null,"advanced":"raw-json"},
+{"path":"slot.on","type":"bool","label_ar":"محتوى العمود الأوسط","label_en":"Centre content slot","default":false},
+{"path":"slot.icon","type":"text","label_ar":"أيقونة الوسط","label_en":"Centre icon","default":"layers","visibleIf":{"path":"slot.on","eq":true}},
+{"path":"slot.anim","type":"text","label_ar":"حركة الوسط","label_en":"Centre animation","default":"fade","visibleIf":{"path":"slot.on","eq":true}},
+{"path":"slot.anim_dur","type":"number","label_ar":"مدة حركة الوسط","label_en":"Centre animation duration","default":0.35,"min":0.1,"max":1.5,"visibleIf":{"path":"slot.on","eq":true}},
+{"path":"slot.blocks","type":"list","label_ar":"كتل المحتوى","label_en":"Content blocks","default":null,"advanced":"raw-json","visibleIf":{"path":"slot.on","eq":true}}]},
+{"id":"split","number":12,"label_ar":"تقسيم الشاشة","label_en":"Split screen","scope":"template","gate":"split.on","fields":[
+{"path":"split.on","type":"bool","label_ar":"استخدام التقسيم","label_en":"Use split screen","default":false},
+{"path":"split.merge","type":"number","label_ar":"مدة الدمج","label_en":"Merge time","default":0.3,"min":0,"max":5},
+{"path":"split.segments","type":"list","label_ar":"لحظات التقسيم","label_en":"Split moments","default":[],"max":8,"advanced":"raw-json"}]},
+{"id":"extras","number":13,"label_ar":"النصوص والعناصر والطبقات","label_en":"Texts / elements / layers / video layers","scope":"job","fields":[
+{"path":"texts","type":"list","label_ar":"النصوص","label_en":"Texts","default":[],"advanced":"raw-json"},
+{"path":"elements","type":"list","label_ar":"العناصر","label_en":"Elements","default":[],"advanced":"raw-json"},
+{"path":"layers","type":"list","label_ar":"طبقات القالب","label_en":"Template layers","default":[],"advanced":"raw-json"},
+{"path":"video_layers","type":"list","label_ar":"طبقات الفيديو","label_en":"Video layers","default":[],"advanced":"raw-json"}]},
+{"id":"output","number":14,"label_ar":"الإخراج","label_en":"Output","scope":"job","fields":[
+{"path":"output","type":"text","label_ar":"ملف الإخراج","label_en":"Output file","default":""}]}]}

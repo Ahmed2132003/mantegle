@@ -47,6 +47,12 @@ def _selftest_p07(rec, quiet, feed, A, tmp):
     run_p07(rec)
 
 
+@selftest_check("P08: manifests T1, T2, T3 + saved templates")
+def _selftest_p08(rec, quiet, feed, A, tmp):
+    from mt.engine.manifest_selftest_p08 import run_p08
+    run_p08(rec)
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc

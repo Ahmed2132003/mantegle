@@ -241,7 +241,7 @@ def run_p07(rec):
 
     def t10():
         bad = []
-        for tid in (1, 2, 3, 4, 99, 0, -1, True, False, "5", 5.0, None, [5]):
+        for tid in (4, 99, 0, -1, True, False, "5", 5.0, None, [5]):
             try:
                 r = _api.get_manifest(tid)
                 bad.append("%r -> returned %s" % (tid, r.get("key") if isinstance(r, dict) else r))

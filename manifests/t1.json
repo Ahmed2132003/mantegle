@@ -1,0 +1,27 @@
+{"manifest_version":1,"template_id":1,"key":"t1","name_ar":"واجهة التقنية (القالب 1)","name_en":"Tech HUD (Template 1)","groups":[
+{"id":"video","number":1,"label_ar":"الفيديو","label_en":"Video","scope":"job","fields":[
+{"path":"video","type":"media","label_ar":"ملف الفيديو","label_en":"Video file","default":""}]},
+{"id":"srt","number":2,"label_ar":"ملف الترجمة (SRT)","label_en":"Captions file (SRT)","scope":"job","fields":[
+{"path":"captions[].srt","type":"media","label_ar":"ملف SRT","label_en":"SRT file","default":""}]},
+{"id":"canvas","number":3,"label_ar":"الكانفاس","label_en":"Canvas","scope":"job","fields":[
+{"path":"canvas","type":"list","label_ar":"حجم الكانفاس","label_en":"Canvas size","default":[1080,1920],"min":2,"max":2}]},
+{"id":"box","number":4,"label_ar":"نافذة الفيديو","label_en":"Video window","scope":"job","fields":[
+{"path":"video_box.x","type":"number","label_ar":"الموضع الأفقي","label_en":"Left position","default":238},
+{"path":"video_box.y","type":"number","label_ar":"الموضع الرأسي","label_en":"Top position","default":335},
+{"path":"video_box.w","type":"number","label_ar":"العرض","label_en":"Width","default":604,"min":1},
+{"path":"video_box.h","type":"number","label_ar":"الارتفاع","label_en":"Height","default":928,"min":1},
+{"path":"video_box.mode","type":"enum","label_ar":"احتواء الفيديو","label_en":"Video fit","default":"fill","options":["fit","fill"]}]},
+{"id":"background","number":5,"label_ar":"الخلفية","label_en":"Background","scope":"job","fields":[
+{"path":"background.type","type":"enum","label_ar":"نوع الخلفية","label_en":"Background type","default":"tech","options":["tech","color","image","video"]},
+{"path":"background.divider_pct","type":"number","label_ar":"موضع خط الفاصل (%)","label_en":"Divider position (%)","default":79,"min":0,"max":100,"visibleIf":{"path":"background.type","eq":"tech"}},
+{"path":"background.value","type":"color","label_ar":"لون الخلفية","label_en":"Background color","default":"#101820","visibleIf":{"path":"background.type","eq":"color"}},
+{"path":"background.path","type":"media","label_ar":"ملف الخلفية","label_en":"Background file","default":"","visibleIf":{"path":"background.type","in":["image","video"]}}]},
+{"id":"cards","number":6,"label_ar":"بطاقات HUD","label_en":"HUD cards","scope":"job","fields":[
+{"path":"cards","type":"list","label_ar":"البطاقات","label_en":"Cards","default":[],"advanced":"raw-json"}]},
+{"id":"extras","number":7,"label_ar":"النصوص والعناصر والطبقات","label_en":"Texts, elements and layers","scope":"job","fields":[
+{"path":"texts","type":"list","label_ar":"النصوص","label_en":"Texts","default":[],"advanced":"raw-json"},
+{"path":"elements","type":"list","label_ar":"العناصر","label_en":"Elements","default":[],"advanced":"raw-json"},
+{"path":"layers","type":"list","label_ar":"طبقات القالب","label_en":"Template layers","default":[],"advanced":"raw-json"},
+{"path":"video_layers","type":"list","label_ar":"طبقات الفيديو","label_en":"Video layers","default":[],"advanced":"raw-json"}]},
+{"id":"output","number":8,"label_ar":"الإخراج","label_en":"Output","scope":"job","fields":[
+{"path":"output","type":"text","label_ar":"ملف الإخراج","label_en":"Output file","default":""}]}]}

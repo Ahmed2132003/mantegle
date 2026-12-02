@@ -20,12 +20,12 @@ MANIFEST_VERSION = 1
 FIELD_TYPES = ("text", "number", "color", "enum", "bool", "media", "font", "time", "list", "trigger")
 SCOPES = ("template", "job")
 MANIFEST_DIR = Path(__file__).resolve().parents[2] / "manifests"
-MANIFEST_FILES = {5: "t4.json"}                 # template_id -> manifest file (Template 4 is template id 5)
+MANIFEST_FILES = {1: "t1.json", 2: "t2.json", 3: "t3.json", 5: "t4.json"}   # template_id -> manifest file (Template 4 is template id 5)
 _PATH = re.compile(r"^[A-Za-z_]\w*(\[\])?(\.[A-Za-z_]\w*(\[\])?)*$")
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$")
 _TOP_KEYS = ("manifest_version", "template_id", "key", "name_ar", "name_en", "groups")
 _GROUP_KEYS = ("id", "number", "label_ar", "label_en", "scope", "gate", "fields")
-_FIELD_KEYS = ("path", "type", "label_ar", "label_en", "default", "min", "max", "options", "visibleIf")
+_FIELD_KEYS = ("path", "type", "label_ar", "label_en", "default", "min", "max", "options", "visibleIf", "advanced")   # advanced: "raw-json"
 _OPS = ("eq", "ne", "in")
 
 
@@ -169,6 +169,8 @@ def _field(f, p, scope, known, add):
         _default(f, p, name, add)
     if "visibleIf" in f:
         _cond(f["visibleIf"], p + ".visibleIf", scope, known, path, add, 0)
+    if "advanced" in f and f["advanced"] != "raw-json":
+        add(p + ".advanced", "INVALID_VALUE", "field %s: advanced must be 'raw-json'" % name)
 
 
 def _default(f, p, name, add):
@@ -246,3 +248,39 @@ def load_manifest(template_id):
         raise ManifestError("MANIFEST_UNKNOWN_TEMPLATE", "no manifest for template %r (available: %s)" % (template_id, sorted(MANIFEST_FILES)),
                             {"template_id": repr(template_id), "available": sorted(MANIFEST_FILES)})
     return load_manifest_file(MANIFEST_DIR / MANIFEST_FILES[template_id], template_id)
+
+
+SAVED_NAMESPACES = {2: "t2", 3: "t3", 5: "t4"}      # template id -> namespace key inside a saved template (T1 has none)
+
+
+def derive_saved_manifest(tpl):
+    """Manifest DERIVED from one saved/custom template dict (templates/*.json as written by maybe_save_template). Never raises; every
+    key is optional: no/invalid template_id -> 1 (T1 jobs have none), t3_style true -> 3. Job-scope fields: canvas, video_box.*,
+    background / layers (raw-json) and the template's own namespace (raw-json, default null) when it has one."""
+    tpl = tpl if isinstance(tpl, dict) else {}
+    tid = 3 if tpl.get("t3_style") is True else tpl.get("template_id")
+    if isinstance(tid, bool) or not isinstance(tid, int) or not 1 <= tid <= 5:
+        tid = 1
+    cv = tpl.get("canvas")
+    canvas = list(cv) if isinstance(cv, list) and len(cv) == 2 and all(_num(x) and x > 0 for x in cv) else [1080, 1920]
+    vb = tpl.get("video_box") if isinstance(tpl.get("video_box"), dict) else {}
+    layers = tpl.get("layers")
+
+    def fld(path, ty, ar, en, default, **kw):
+        return dict(path=path, type=ty, label_ar=ar, label_en=en, default=default, **kw)
+    fields = [fld("canvas", "list", "حجم الكانفاس", "Canvas size", canvas, min=2, max=2)]
+    for k, ar, en in (("x", "الموضع الأفقي", "Left position"), ("y", "الموضع الرأسي", "Top position"),
+                      ("w", "العرض", "Width"), ("h", "الارتفاع", "Height")):
+        fields.append(fld("video_box." + k, "number", ar, en, vb.get(k) if _num(vb.get(k)) else None))
+    fields.append(fld("video_box.mode", "enum", "احتواء الفيديو", "Video fit", vb.get("mode") if vb.get("mode") in ("fit", "fill") else None,
+                      options=["fit", "fill"]))
+    fields.append(fld("background", "text", "الخلفية", "Background", None, advanced="raw-json"))
+    fields.append(fld("layers", "list", "طبقات القالب", "Template layers", list(layers) if isinstance(layers, list) else [],
+                      advanced="raw-json"))
+    groups = [{"id": "saved_base", "number": 1, "label_ar": "القالب المحفوظ", "label_en": "Saved template", "scope": "job", "fields": fields}]
+    ns = SAVED_NAMESPACES.get(tid)
+    if ns:
+        groups.append({"id": "saved_ns", "number": 2, "label_ar": "إعدادات القالب", "label_en": "Template settings", "scope": "job",
+                       "fields": [fld(ns, "text", "إعدادات القالب (JSON)", "Template settings (JSON)", None, advanced="raw-json")]})
+    return {"manifest_version": MANIFEST_VERSION, "template_id": tid, "key": "saved", "name_ar": "قالب محفوظ",
+            "name_en": "Saved template", "groups": groups}
