@@ -53,6 +53,12 @@ def _selftest_p08(rec, quiet, feed, A, tmp):
     run_p08(rec)
 
 
+@selftest_check("P09: media services (probe cache, proxy, thumbnails, waveform)")
+def _selftest_p09(rec, quiet, feed, A, tmp):
+    from mt.engine.media_selftest import run_p09
+    run_p09(rec)
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc
