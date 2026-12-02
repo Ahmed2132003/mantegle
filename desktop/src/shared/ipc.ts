@@ -182,6 +182,22 @@ export interface RecentProject {
   exists: boolean;
 }
 
+/** Import preference: 'copy' puts a copy under <project>/media, 'link' references the original file in place. */
+export type ImportMode = 'copy' | 'link';
+export interface ImportSkip {
+  path: string;
+  code: 'DUPLICATE' | 'NOT_FOUND' | 'NOT_A_FILE' | 'COPY_FAILED';
+  message: string;
+  /** DUPLICATE: id of the entry that already holds this file. */
+  id?: string;
+}
+/** `project` already contains the new entries; `imported` lists their ids (ids derive from the source path). */
+export interface ImportResult {
+  project: ProjectData;
+  imported: string[];
+  skipped: ImportSkip[];
+}
+
 export function emptyProject(): ProjectData {
   return {
     version: PROJECT_FORMAT_VERSION,
@@ -200,6 +216,12 @@ export interface ProjectMethods {
   recent: { params: void; result: RecentProject[] };
   checkMedia: { params: { project: ProjectData }; result: MediaStatus[] };
   relink: { params: { project: ProjectData; id: string; path: string }; result: ProjectData };
+  /** Native multi-file dialog; null = cancelled. */
+  pickMedia: { params: void; result: string[] | null };
+  importMedia: {
+    params: { project: ProjectData; paths: string[]; mode: ImportMode };
+    result: ImportResult;
+  };
 }
 export type ProjectMethodName = keyof ProjectMethods;
 
@@ -211,6 +233,8 @@ export const PROJECT_METHODS = [
   'recent',
   'checkMedia',
   'relink',
+  'pickMedia',
+  'importMedia',
 ] as const satisfies readonly ProjectMethodName[];
 
 export function isProjectMethod(value: unknown): value is ProjectMethodName {
@@ -223,6 +247,8 @@ export interface MantegleProjectApi {
     method: M,
     params?: ProjectMethods[M]['params'],
   ): Promise<RpcOutcome<ProjectMethods[M]['result']>>;
+  /** Absolute path of a dropped File (sandboxed renderers have no File.path); absent outside Electron. */
+  pathForFile?(file: object): string;
 }
 
 declare global {

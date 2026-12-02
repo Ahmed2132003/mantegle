@@ -83,6 +83,20 @@ async function runProject(
       return service.checkMedia(project);
     case 'relink':
       return service.relink(project, String(p['id']), String(p['path']));
+    case 'pickMedia': {
+      const r = await dialog.showOpenDialog({
+        title: 'Import media',
+        properties: ['openFile', 'multiSelections'],
+      });
+      return r.canceled ? null : r.filePaths;
+    }
+    case 'importMedia': {
+      const raw: unknown = p['paths'];
+      const paths = Array.isArray(raw)
+        ? raw.filter((x): x is string => typeof x === 'string')
+        : [];
+      return service.importMedia(project, paths, p['mode'] === 'copy' ? 'copy' : 'link');
+    }
   }
 }
 

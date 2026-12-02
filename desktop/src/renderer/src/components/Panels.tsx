@@ -4,6 +4,7 @@ import type { SidecarLogEntry } from '../../../shared/ipc';
 import { useTranslation } from 'react-i18next';
 import { setLanguage } from '../i18n';
 import type { AppLanguage } from '../i18n';
+import { MediaBin } from '../../media/MediaBin';
 
 interface PanelProps {
   testId: string;
@@ -113,7 +114,9 @@ export function MediaPanel({ style }: { style?: CSSProperties }) {
       hint={t('panel.mediaHint')}
       className="panel--side"
       style={style}
-    />
+    >
+      <MediaBin />
+    </Panel>
   );
 }
 

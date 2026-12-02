@@ -42,6 +42,8 @@ export interface ProjectState {
   undo(): void;
   redo(): void;
   relink(id: string, path: string): Promise<boolean>;
+  /** Re-checks which media files exist (also used by the Media Bin after imports and undo/redo). */
+  refreshMedia(): Promise<void>;
   loadRecent(): Promise<void>;
   /** Save now if anything is pending (use before closing / switching project). */
   flush(): Promise<void>;
@@ -193,6 +195,7 @@ export function createProjectStore(deps: StoreDeps): StoreApi<ProjectState> {
         await refreshMedia();
         return true;
       },
+      refreshMedia,
       loadRecent: async () => {
         if (!deps.api()) return;
         const r = await run('recent');

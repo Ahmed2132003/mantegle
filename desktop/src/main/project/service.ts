@@ -5,6 +5,8 @@ import { copyFile, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/pr
 import { basename, dirname, join, resolve } from 'node:path';
 import { ENGINE_SCHEMA_VERSION, PROJECT_FORMAT_VERSION, emptyProject } from '../../shared/ipc';
 import type {
+  ImportMode,
+  ImportResult,
   MediaStatus,
   OpenResult,
   ProjectData,
@@ -23,6 +25,7 @@ import {
   serializeProject,
   withProjectExt,
 } from './format';
+import { importMediaFiles } from './mediaImport';
 
 type Obj = Record<string, unknown>;
 
@@ -324,5 +327,13 @@ export class ProjectService {
   relink(project: ProjectData, id: string, path: string): ProjectData {
     const p = ProjectService.valid(project);
     return { ...p, media: relinkMedia(p.media, id, path, this.folder) };
+  }
+
+  /** Links or copies files into the open project (originals are only read). The caller applies the new entries as an edit. */
+  importMedia(project: ProjectData, paths: string[], mode: ImportMode): Promise<ImportResult> {
+    return this.enqueue(async () => {
+      if (this.folder === null) throw new ProjectError('NO_PROJECT', 'no project is open');
+      return importMediaFiles(ProjectService.valid(project), this.folder, paths, mode);
+    });
   }
 }
