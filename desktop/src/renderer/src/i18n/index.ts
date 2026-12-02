@@ -24,6 +24,29 @@ const en = {
     timeline: 'Resize timeline',
   },
   language: { other: 'العربية', switchTo: 'Switch language' },
+  form: {
+    noProject: 'Open a project to edit its settings',
+    noTemplate: 'Choose a template to edit its settings',
+    unsupported: 'This template has no form yet',
+    validating: 'Validating…',
+    invalidJson: 'Invalid JSON',
+    otherIssues: 'Other validation issues',
+    mediaNone: 'None',
+    mediaPending: 'processing',
+    mediaMissing: 'unavailable',
+    mediaPath: 'or type a file path',
+  },
+  gallery: {
+    title: 'Templates',
+    refresh: 'Refresh',
+    loading: 'Loading…',
+    empty: 'No templates available',
+    failed: 'Could not load templates',
+    saved: 'Saved style',
+    soon: 'Coming soon',
+    warning: 'Has warnings',
+    invalid: 'Invalid',
+  },
 };
 
 const ar = {
@@ -46,6 +69,29 @@ const ar = {
     timeline: 'تغيير حجم الخط الزمني',
   },
   language: { other: 'English', switchTo: 'تبديل اللغة' },
+  form: {
+    noProject: 'افتح مشروعًا لتعديل إعداداته',
+    noTemplate: 'اختر قالبًا لتعديل إعداداته',
+    unsupported: 'لا يوجد نموذج إعدادات لهذا القالب بعد',
+    validating: 'جارٍ التحقق…',
+    invalidJson: 'JSON غير صالح',
+    otherIssues: 'ملاحظات تحقق أخرى',
+    mediaNone: 'بدون',
+    mediaPending: 'قيد المعالجة',
+    mediaMissing: 'غير متاح',
+    mediaPath: 'أو اكتب مسار الملف',
+  },
+  gallery: {
+    title: 'القوالب',
+    refresh: 'تحديث',
+    loading: 'جارٍ التحميل…',
+    empty: 'لا توجد قوالب متاحة',
+    failed: 'تعذّر تحميل القوالب',
+    saved: 'نمط محفوظ',
+    soon: 'قريبًا',
+    warning: 'يحتوي تحذيرات',
+    invalid: 'غير صالح',
+  },
 };
 
 function isLanguage(value: unknown): value is AppLanguage {
