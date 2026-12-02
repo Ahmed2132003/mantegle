@@ -463,6 +463,16 @@ def t2_caption_sprite(tokens, font_path, size, fill="#ffffff", hl_fill=T2_ACCENT
         h_asc, h_desc = fh.getmetrics()
         asc, desc = max(asc, h_asc), max(desc, h_desc)
     lh = int(max(isz * 1.12, min(asc + desc, isz * 1.5)))
+    _a0, _d0 = asc, desc
+    try:                                   # real ink extent of every token (fonts like Tajawal put hamza/marks above the ascent metric)
+        for _t, _h in tokens:
+            _f, _s = (fh, swh) if _h else (fn, sw)
+            _bb = _f.getbbox(shape(_t), anchor="ms", stroke_width=_s)
+            asc, desc = max(asc, -_bb[1]), max(desc, _bb[3])
+    except Exception:
+        asc, desc = _a0, _d0
+    if asc > _a0 or desc > _d0:            # only when the ink really exceeds the metrics: other fonts keep their exact old layout
+        lh = max(lh, int(asc + desc))
     gap = int(isz * 0.10)
     pad_y = C["pad_y"]
     box_w = int(min(max_w, max(min_w, max(line_w) + C["text_l"] + C["text_r"])))
