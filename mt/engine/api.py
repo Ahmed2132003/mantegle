@@ -115,7 +115,7 @@ def render_job(cfg, *, on_event=None, cancel=None):
     return cfg.get("output")
 
 
-def render_still(cfg, t, out_path):
+def render_still(cfg, t, out_path, cache_dir=None):
     """ONE png of the composite at time t seconds (no video encoding); returns out_path."""
     if not isinstance(cfg, dict):
         raise EngineError("JOB_INVALID", "render_still expects a job dict", {"type": type(cfg).__name__})
@@ -123,8 +123,23 @@ def render_still(cfg, t, out_path):
         t = float(t)
     except (TypeError, ValueError):
         raise EngineError("INVALID_ARGUMENT", "t must be a number of seconds", {"t": repr(t)})
+    if cache_dir is not None:                  # P10: sha256-cached still (cache_dir=None = exactly the old behaviour)
+        from mt.engine import timeline as _tl
+        return _tl.cached_still_to(cfg, t, out_path, cache_dir)
     _guarded("STILL_FAILED", _r.render_still, dict(cfg), str(out_path), t)
     return str(out_path)
+
+
+def export_timeline(cfg, *, cache_dir=None):
+    """P10: {'canvas','duration','background_png','foreground_png','items','caption_groups',...} for the GUI (see mt.engine.timeline)."""
+    from mt.engine import timeline as _tl
+    return _tl.export_timeline(cfg, cache_dir=cache_dir)
+
+
+def render_preview(cfg, t0, t1, scale, *, cache_dir=None, cancel=None):
+    """P10: short low-res mp4 of [t0, t1] -> {'path','duration','w','h','fps','frames','cached',...} (see mt.engine.timeline)."""
+    from mt.engine import timeline as _tl
+    return _tl.render_preview(cfg, t0, t1, scale, cache_dir=cache_dir, cancel=cancel)
 
 
 def probe_media(path):

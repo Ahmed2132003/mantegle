@@ -59,6 +59,12 @@ def _selftest_p09(rec, quiet, feed, A, tmp):
     run_p09(rec)
 
 
+@selftest_check("P10: timeline export, cached stills, preview clips")
+def _selftest_p10(rec, quiet, feed, A, tmp):
+    from mt.engine.timeline_selftest import run_p10
+    run_p10(rec)
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc
