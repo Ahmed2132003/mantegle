@@ -65,6 +65,12 @@ def _selftest_p10(rec, quiet, feed, A, tmp):
     run_p10(rec)
 
 
+@selftest_check("P11: JSON-RPC sidecar server (NDJSON over stdin/stdout)")
+def _selftest_p11(rec, quiet, feed, A, tmp):
+    from mt.engine.rpc_selftest import run_p11
+    run_p11(rec)
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc

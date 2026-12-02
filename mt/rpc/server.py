@@ -1,0 +1,423 @@
+"""mt.rpc.server - persistent NDJSON JSON-RPC sidecar (protocol_version 1, see docs/RPC.md).
+
+stdin : one JSON object per line {id, method, params}
+stdout: ONLY protocol lines: {id, result} | {id, error{code,message,details}} | {event, jobId, ...}
+Everything else (prints, tracebacks, ffmpeg chatter) goes to stderr: at startup the real stdout fd is duplicated for the
+protocol writer and fd 1 is pointed at stderr; fd 0 is pointed at the null device so child processes cannot eat requests.
+This module imports only the standard library at import time; the engine is imported after the redirect."""
+import itertools
+import json
+import os
+import queue
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import traceback
+
+PROTOCOL_VERSION = 1
+REGISTRY = {}                 # method name -> (fn(server, params) -> result, slow)
+_SENT = object()              # returned by a method that already wrote its own response
+_TERMINAL = ("done", "error", "cancelled")
+
+
+def register(name, fn, slow=False):
+    """Add a method to the registry. fn(server, params_dict) -> JSON-friendly result; raise EngineError for failures.
+    slow=True runs the call on its own thread so the protocol loop is never blocked."""
+    REGISTRY[str(name)] = (fn, bool(slow))
+    return fn
+
+
+def rpc_method(name, slow=False):
+    def deco(fn):
+        register(name, fn, slow)
+        return fn
+    return deco
+
+
+def _eng():
+    from mt.engine import api
+    return api
+
+
+def _err(code, message, details=None):
+    return _eng().EngineError(code, message, details)
+
+
+def _need(p, key, types):
+    v = p.get(key)
+    if isinstance(v, bool) or not isinstance(v, types):
+        raise _err("INVALID_ARGUMENT", f"parameter '{key}' is missing or has the wrong type", {"param": key})
+    return v
+
+
+def _int(v, key):
+    if isinstance(v, str) and v.strip().isdigit():
+        v = int(v)
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise _err("INVALID_ARGUMENT", f"parameter '{key}' must be an integer", {"param": key})
+    return v
+
+
+def _job(p):
+    j = p.get("job")
+    if not isinstance(j, (dict, str)):
+        raise _err("INVALID_ARGUMENT", "'job' must be a job object or the path of a *_job.json", {"param": "job"})
+    return _eng().load_job(j)
+
+
+class _Job:
+    def __init__(self, jid, cfg, token):
+        self.id, self.cfg, self.token, self.state = jid, cfg, token, "queued"
+
+
+class Server:
+    def __init__(self, out):
+        self.out = out
+        self.wlock = threading.Lock()
+        self.ilock = threading.Lock()
+        self.jlock = threading.Lock()
+        self.inflight = set()
+        self.jobs = {}
+        self.q = queue.Queue()
+        self.worker = None
+        self.threads = []
+        self.ids = itertools.count(1)
+        self.local = threading.local()
+        self.engine_lock = threading.RLock()     # one render-like engine run at a time (render, still, preview)
+        self._cache = None
+
+    # ---- output -------------------------------------------------------------------------------------------------
+    def emit(self, obj):
+        s = json.dumps(obj, ensure_ascii=False, default=str)
+        with self.wlock:
+            try:
+                self.out.write(s + "\n")
+                self.out.flush()
+            except (OSError, ValueError):
+                pass
+
+    def cache_dir(self, p=None):
+        v = (p or {}).get("cache_dir")
+        if isinstance(v, str) and v:
+            return v
+        if self._cache is None:
+            self._cache = tempfile.mkdtemp(prefix="mt_rpc_")
+        return self._cache
+
+    # ---- request handling ---------------------------------------------------------------------------------------
+    def _error(self, e):
+        if isinstance(e, _eng().EngineError):
+            return {"code": e.code, "message": e.message, "details": e.details}
+        return {"code": "INTERNAL", "message": str(e) or type(e).__name__,
+                "details": {"type": type(e).__name__, "traceback": traceback.format_exc()}}
+
+    def _fail(self, rid, code, message, details=None):
+        self.emit({"id": rid, "error": {"code": code, "message": message, "details": details or {}}})
+
+    def handle(self, line):
+        try:
+            req = json.loads(line)
+        except ValueError as e:
+            return self._fail(None, "PARSE_ERROR", "malformed JSON", {"reason": str(e)})
+        if not isinstance(req, dict):
+            return self._fail(None, "INVALID_REQUEST", "a request must be a JSON object")
+        rid = req.get("id")
+        if isinstance(rid, bool) or not isinstance(rid, (str, int)):
+            return self._fail(None, "INVALID_REQUEST", "'id' is required and must be a string or an integer")
+        m = req.get("method")
+        if not isinstance(m, str) or not m:
+            return self._fail(rid, "INVALID_REQUEST", "'method' is required and must be a string")
+        params = req.get("params")
+        params = {} if params is None else params
+        if not isinstance(params, dict):
+            return self._fail(rid, "INVALID_PARAMS", "'params' must be an object")
+        if m not in REGISTRY:
+            return self._fail(rid, "METHOD_NOT_FOUND", f"unknown method '{m}'", {"method": m})
+        with self.ilock:
+            if rid in self.inflight:
+                dup = True
+            else:
+                dup = False
+                self.inflight.add(rid)
+        if dup:
+            return self._fail(rid, "DUPLICATE_ID", "a request with this id is still in progress", {"id": rid})
+        fn, slow = REGISTRY[m]
+        if slow:
+            t = threading.Thread(target=self._run, args=(rid, fn, params), daemon=True)
+            self.threads = [x for x in self.threads if x.is_alive()] + [t]
+            t.start()
+        else:
+            self._run(rid, fn, params)
+
+    def _run(self, rid, fn, params):
+        self.local.rid = rid
+        try:
+            res = fn(self, params)
+            if res is not _SENT:
+                self.emit({"id": rid, "result": res})
+        except Exception as e:
+            self.emit({"id": rid, "error": self._error(e)})
+        finally:
+            with self.ilock:
+                self.inflight.discard(rid)
+
+    # ---- render queue -------------------------------------------------------------------------------------------
+    def submit(self, cfg):
+        from mt.engine.events import CancelToken
+        jid = f"j{next(self.ids)}"
+        job = _Job(jid, cfg, CancelToken())
+        with self.jlock:
+            ahead = sum(1 for j in self.jobs.values() if j.state in ("queued", "running"))
+            self.jobs[jid] = job
+        self.emit({"id": self.local.rid, "result": {"jobId": jid, "state": "queued", "position": ahead}})
+        if self.worker is None:
+            self.worker = threading.Thread(target=self._work, daemon=True)
+            self.worker.start()
+        self.q.put(job)
+        return _SENT
+
+    def _state(self, job, state=None):
+        self.emit({"event": "state", "jobId": job.id, "state": state or job.state})
+
+    def _ev(self, job, ev):
+        d = {"event": ev.get("type"), "jobId": job.id}
+        d.update({k: v for k, v in ev.items() if k != "type"})
+        self.emit(d)
+
+    def _work(self):
+        E = _eng().EngineError
+        while True:
+            job = self.q.get()
+            if job is None:
+                return
+            with self.jlock:
+                if job.state != "queued":          # cancelled while waiting
+                    continue
+                job.state = "running"
+            self._state(job)
+            final = "done"
+            try:
+                with self.engine_lock:
+                    _eng().render_job(job.cfg, on_event=lambda ev, j=job: self._ev(j, ev), cancel=job.token)
+            except E as e:
+                final = "cancelled" if e.code == "CANCELLED" else "error"
+            except Exception as e:
+                final = "error"
+                self.emit({"event": "error", "jobId": job.id, "ts": round(time.time(), 3), "code": "INTERNAL",
+                           "message": str(e) or type(e).__name__,
+                           "details": {"type": type(e).__name__, "traceback": traceback.format_exc()}})
+            with self.jlock:
+                job.state = final
+            self._state(job)
+
+    def cancel_job(self, jid):
+        with self.jlock:
+            job = self.jobs.get(jid)
+            if job is None:
+                raise _err("JOB_NOT_FOUND", f"unknown job '{jid}'", {"jobId": jid})
+            st = job.state
+            if st == "queued":
+                job.state = "cancelled"
+                job.token.cancel()
+            elif st == "running":
+                job.token.cancel()
+        if st == "queued":
+            self._queued_cancelled(job)
+            return {"jobId": jid, "state": "cancelled", "cancelled": True}
+        if st == "running":
+            return {"jobId": jid, "state": "cancelling", "cancelled": True}
+        return {"jobId": jid, "state": st, "cancelled": False}
+
+    def _queued_cancelled(self, job):
+        self.emit({"event": "error", "jobId": job.id, "ts": round(time.time(), 3), "code": "CANCELLED",
+                   "message": "the render was cancelled while queued"})
+        self._state(job, "cancelled")
+
+    def shutdown(self):
+        """EOF: queued jobs are cancelled, the active one is cancelled and awaited, then everything is joined."""
+        queued = []
+        with self.jlock:
+            for j in self.jobs.values():
+                if j.state == "queued":
+                    j.state = "cancelled"
+                    j.token.cancel()
+                    queued.append(j)
+                elif j.state == "running":
+                    j.token.cancel()
+        for j in queued:
+            self._queued_cancelled(j)
+        if self.worker is not None:
+            self.q.put(None)
+            self.worker.join(60)
+        for t in list(self.threads):
+            t.join(60)
+        if self._cache:
+            shutil.rmtree(self._cache, ignore_errors=True)
+
+
+# ---- methods ----------------------------------------------------------------------------------------------------
+@rpc_method("hello")
+def _hello(srv, p):
+    from mt import common
+    try:
+        from mt.engine.timeline import ENGINE_VERSION as ver
+    except Exception:
+        ver = "unknown"
+    return {"name": "mantegle-rpc", "version": ver, "protocol_version": PROTOCOL_VERSION,
+            "capabilities": ["events", "progress", "async_render", "queue", "cancel"],
+            "methods": sorted(REGISTRY), "ffmpeg": bool(common.FFMPEG and common.FFPROBE)}
+
+
+@rpc_method("list_templates")
+def _list_templates(srv, p):
+    return {"templates": _eng().list_templates(bool(p.get("include_saved")))}
+
+
+@rpc_method("get_manifest")
+def _get_manifest(srv, p):
+    return _eng().get_manifest(_int(p.get("template_id"), "template_id"))
+
+
+@rpc_method("get_schema")
+def _get_schema(srv, p):
+    from mt.engine import schema as sc
+    tid = p.get("template_id")
+    base = sc.SCHEMA_PATH.parent
+    if tid in (None, "job"):
+        fn = sc.SCHEMA_PATH
+    elif tid == "saved_template":
+        fn = base / sc.SAVED_TEMPLATE_SCHEMA
+    else:
+        ent = sc.TEMPLATE_SCHEMAS.get(_int(tid, "template_id"))
+        if not ent:
+            raise _err("SCHEMA_UNKNOWN_TEMPLATE", f"no schema for template {tid!r}", {"template_id": tid})
+        fn = base / ent[1]
+    try:
+        return {"template_id": tid, "schema": json.loads(fn.read_text(encoding="utf-8"))}
+    except OSError as e:
+        raise _err("SCHEMA_MISSING", f"schema file not found: {fn.name}", {"file": fn.name}) from e
+    except ValueError as e:
+        raise _err("SCHEMA_UNREADABLE", str(e), {"file": fn.name}) from e
+
+
+@rpc_method("validate")
+def _validate(srv, p):
+    from mt.engine import schema as sc
+    cfg = _job(p)
+    try:
+        issues = sc.validate_job(cfg)
+    except _eng().EngineError:
+        raise
+    except Exception as e:
+        raise _err("VALIDATE_FAILED", str(e), {"type": type(e).__name__}) from e
+    if issues is None:
+        issues = []
+    if not isinstance(issues, (list, tuple)):
+        issues = [issues]
+    out = [i._asdict() if hasattr(i, "_asdict") else i for i in issues]
+
+    def level(i):
+        d = i if isinstance(i, dict) else {}
+        return str(d.get("severity", d.get("level", "error"))).lower()
+    return {"valid": not [i for i in out if level(i) not in ("warning", "warn")], "issues": out}
+
+
+@rpc_method("probe", slow=True)
+def _probe(srv, p):
+    from mt.engine import media
+    return media.probe_media(_need(p, "path", str), cache_dir=srv.cache_dir(p))
+
+
+@rpc_method("make_proxy", slow=True)
+def _make_proxy(srv, p):
+    from mt.engine import media
+    h = p.get("height", 540)
+    return media.make_proxy(_need(p, "src", str), _int(h, "height"), cache_dir=srv.cache_dir(p))
+
+
+@rpc_method("thumbnails", slow=True)
+def _thumbnails(srv, p):
+    from mt.engine import media
+    h = p.get("height", 90)
+    return media.thumbnails(_need(p, "src", str), _int(p.get("n"), "n"), cache_dir=srv.cache_dir(p),
+                            height=_int(h, "height"))
+
+
+@rpc_method("waveform", slow=True)
+def _waveform(srv, p):
+    from mt.engine import media
+    b = p.get("buckets", 800)
+    return media.waveform_peaks(_need(p, "src", str), _int(b, "buckets"), cache_dir=srv.cache_dir(p))
+
+
+@rpc_method("export_timeline", slow=True)
+def _export_timeline(srv, p):
+    return _eng().export_timeline(_job(p), cache_dir=srv.cache_dir(p))
+
+
+@rpc_method("render_still", slow=True)
+def _render_still(srv, p):
+    cfg = _job(p)
+    out = _need(p, "out_path", str)
+    cd = p.get("cache_dir") if isinstance(p.get("cache_dir"), str) else None     # None = the old uncached behaviour
+    with srv.engine_lock:
+        path = _eng().render_still(cfg, _need(p, "t", (int, float)), out, cache_dir=cd)
+    return {"path": str(path)}
+
+
+@rpc_method("render_preview", slow=True)
+def _render_preview(srv, p):
+    cfg = _job(p)
+    args = (_need(p, "t0", (int, float)), _need(p, "t1", (int, float)), _need(p, "scale", (int, float)))
+    with srv.engine_lock:
+        return _eng().render_preview(cfg, *args, cache_dir=srv.cache_dir(p))
+
+
+@rpc_method("render")
+def _render(srv, p):
+    return srv.submit(_job(p))
+
+
+@rpc_method("cancel")
+def _cancel(srv, p):
+    return srv.cancel_job(_need(p, "jobId", str))
+
+
+# ---- entry point ------------------------------------------------------------------------------------------------
+def serve_main():
+    """Run the sidecar until stdin reaches EOF; returns the process exit code (0)."""
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+    out_fd = os.dup(1)
+    os.dup2(2, 1)                                  # anything that writes to fd 1 now lands on stderr
+    in_fd = os.dup(0)
+    dn = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(dn, 0)                                 # child processes (ffmpeg) can not read our requests
+    os.close(dn)
+    sys.stdout = sys.stderr
+    out = os.fdopen(out_fd, "w", encoding="utf-8", errors="replace", newline="\n")
+    inp = os.fdopen(in_fd, "rb")
+    try:
+        _eng()
+    except Exception:
+        traceback.print_exc()
+    try:
+        from mt.fonts import setup_arabic_mode
+        setup_arabic_mode("auto")
+    except Exception:
+        traceback.print_exc()
+    srv = Server(out)
+    try:
+        for raw in inp:
+            line = raw.decode("utf-8", "replace").strip().lstrip("\ufeff")
+            if line:
+                srv.handle(line)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.shutdown()
+    return 0

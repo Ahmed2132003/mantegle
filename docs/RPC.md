@@ -1,0 +1,55 @@
+# Mantegle RPC sidecar - protocol_version 1
+
+`python montage.py --serve` starts a persistent process. One JSON object per line (UTF-8, `\n`) on stdin; stdout carries
+protocol lines only (everything else goes to stderr). EOF on stdin = shutdown: queued jobs are cancelled, the active job is
+cancelled and awaited, exit code 0.
+
+## Messages
+- Request: `{"id": 1, "method": "hello", "params": {}}` (`id` = string or integer, required; `params` optional object).
+- Success: `{"id": 1, "result": ...}`. Failure: `{"id": 1, "error": {"code", "message", "details"}}`.
+- Event (async, never has `id`): `{"event": "progress|log|warning|error|done|state", "jobId": "j1", ...}`. Progress/log/warning/
+  error/done carry the engine fields (`mt.engine.events`: pct, t_out, fps, eta, message, code, output, ts). `state` is
+  `{"state": "running|done|error|cancelled"}` and is always the LAST event of a job.
+- Protocol errors: `PARSE_ERROR` (id null), `INVALID_REQUEST`, `INVALID_PARAMS`, `METHOD_NOT_FOUND`, `DUPLICATE_ID` (same id still
+  in flight), `INVALID_ARGUMENT`, `INTERNAL` (details.traceback is a string inside the JSON). Engine errors keep their `EngineError.code`.
+
+## Methods
+| method | params | result |
+|---|---|---|
+| hello | - | `{name, version, protocol_version, capabilities, methods, ffmpeg}` |
+| list_templates | `include_saved?` | `{templates: [...]}` |
+| get_manifest | `template_id` | manifest dict |
+| get_schema | `template_id?` (int, `"job"`, `"saved_template"`) | `{template_id, schema}` |
+| validate | `job` (object or path) | `{valid, issues: [...]}` |
+| probe | `path`, `cache_dir?` | `{w,h,fps,fps_num,fps_den,duration,audio}` |
+| make_proxy | `src`, `height=540`, `cache_dir?` | media service result |
+| thumbnails | `src`, `n`, `height=90`, `cache_dir?` | media service result |
+| waveform | `src`, `buckets=800`, `cache_dir?` | media service result |
+| export_timeline | `job`, `cache_dir?` | timeline dict |
+| render_still | `job`, `t`, `out_path`, `cache_dir?` | `{path}` |
+| render_preview | `job`, `t0`, `t1`, `scale`, `cache_dir?` | preview dict |
+| render | `job` | `{jobId, state: "queued", position}` (answered before any event of that job) |
+| cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND` |
+
+`cache_dir` defaults to a temp folder created once per server and removed at shutdown. `render_still` without `cache_dir` is
+uncached (old behaviour). `job` is a job object or a path to a `*_job.json`.
+
+## Lifecycle
+Renders run one at a time on a single worker (FIFO). `render_still`/`render_preview` take the same engine lock, so they wait
+for an active render; all other methods stay responsive. Cancelling a queued job emits `error{code:CANCELLED}` + `state cancelled`
+and it never runs; cancelling the active job stops ffmpeg and ends with `error{code:CANCELLED}` + `state cancelled`.
+
+## Example
+```
+-> {"id":1,"method":"hello"}
+<- {"id":1,"result":{"protocol_version":1,...}}
+-> {"id":2,"method":"render","params":{"job":"clip_job.json"}}
+<- {"id":2,"result":{"jobId":"j1","state":"queued","position":0}}
+<- {"event":"state","jobId":"j1","state":"running"}
+<- {"event":"progress","jobId":"j1","type_":null,"pct":41.2,"t_out":3.1,"fps":24.8,"eta":4.4,"ts":1760000000.1}
+<- {"event":"done","jobId":"j1","output":"out.mp4","ts":1760000005.0}
+<- {"event":"state","jobId":"j1","state":"done"}
+-> {"id":3,"method":"cancel","params":{"jobId":"j1"}}
+<- {"id":3,"result":{"jobId":"j1","state":"done","cancelled":false}}
+```
+Adding a method: `from mt.rpc.server import register; register("name", fn(server, params), slow=False)`.

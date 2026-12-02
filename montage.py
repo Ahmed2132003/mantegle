@@ -89,6 +89,10 @@ try:
 except Exception:
     pass
 
+if "--serve" in sys.argv[1:]:   # P11: persistent NDJSON sidecar; handled before any other import so stdout stays protocol-only
+    from mt.rpc.server import serve_main
+    sys.exit(serve_main())
+
 from mt.common import _require_ffmpeg, _save_defaults, get_template   # also runs the import-time pip check
 from mt.fonts import setup_arabic_mode
 from mt.flow import guarded, recap_and_confirm
@@ -107,6 +111,8 @@ def _main():
     ap.add_argument("--still-out", help="where to save the --still png (default: next to the output file)")
     ap.add_argument("--selftest", action="store_true",
                     help="run the built-in checks on synthetic assets (no questions) and exit")
+    ap.add_argument("--serve", action="store_true",
+                    help="run as a persistent JSON-RPC (NDJSON) sidecar on stdin/stdout (see docs/RPC.md)")
     args = ap.parse_args()
 
     mode = setup_arabic_mode(args.arabic_mode)
