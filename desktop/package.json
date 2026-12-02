@@ -41,5 +41,9 @@
     "singleQuote": true,
     "printWidth": 100,
     "trailingComma": "all"
+  },
+  "allowScripts": {
+    "electron@31.7.7": true,
+    "esbuild@0.21.5": true
   }
 }
