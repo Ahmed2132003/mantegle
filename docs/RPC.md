@@ -53,3 +53,16 @@ and it never runs; cancelling the active job stops ffmpeg and ends with `error{c
 <- {"id":3,"result":{"jobId":"j1","state":"done","cancelled":false}}
 ```
 Adding a method: `from mt.rpc.server import register; register("name", fn(server, params), slow=False)`.
+
+## Desktop client (P13)
+`desktop/src/main/SidecarManager.ts` owns the process (only the Electron main process spawns it); `desktop/src/main/rpc.ts`
+is the typed client (types live in `desktop/src/shared/ipc.ts`, one entry per method of the table above).
+- Startup: spawn, then `hello` must answer `protocol_version` == 1 before any other request; otherwise startup fails
+  (`PROTOCOL_MISMATCH`) and the process is killed without restart.
+- Framing: UTF-8 NDJSON, one message per line, any chunk boundaries; invalid lines are logged and skipped.
+- Requests use integer ids, a per-request timeout (`TIMEOUT`), and all outstanding requests reject when the process exits.
+  Responses with an unknown/late id are logged and ignored. Events (no `id`) go to subscribers filtered by event/jobId.
+- Crash recovery: restart with exponential backoff (500 ms, x2, max 15 s), at most 5 restarts (the counter resets after
+  10 s of stable uptime); an intentional stop (EOF on stdin, kill after 2 s) never restarts.
+- stderr and manager messages go to a bounded log ring (500 entries). The renderer sees only `window.mantegle`
+  (`rpc.invoke` over a fixed allowlist, `onEvent`, `onLog`, `getLogs`).

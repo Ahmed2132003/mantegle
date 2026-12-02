@@ -15,6 +15,8 @@ const en = {
     inspectorHint: 'Select an item to see its properties',
     timeline: 'Timeline',
     timelineHint: 'Timeline placeholder',
+    logs: 'Sidecar logs',
+    logsEmpty: 'No log entries yet',
   },
   splitter: {
     media: 'Resize media panel',
@@ -35,6 +37,8 @@ const ar = {
     inspectorHint: 'اختر عنصرًا لعرض خصائصه',
     timeline: 'الخط الزمني',
     timelineHint: 'مكان الخط الزمني',
+    logs: 'سجل المحرك',
+    logsEmpty: 'لا توجد سجلات بعد',
   },
   splitter: {
     media: 'تغيير حجم لوحة الوسائط',

@@ -1,8 +1,29 @@
-import { contextBridge } from 'electron';
-import type { MantegleApi } from '../shared/ipc';
+import { contextBridge, ipcRenderer } from 'electron';
+import type { IpcRendererEvent } from 'electron';
+import { IPC_CHANNELS, matchesEventFilter } from '../shared/ipc';
+import type { MantegleApi, SidecarEvent, SidecarLogEntry } from '../shared/ipc';
 
-// Only a minimal, read-only surface is exposed to the renderer (no Node.js access).
+// Subscription helper: the IpcRendererEvent is never handed to the renderer.
+function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
+  const handler = (_event: IpcRendererEvent, value: T) => listener(value);
+  ipcRenderer.on(channel, handler);
+  return () => {
+    ipcRenderer.removeListener(channel, handler);
+  };
+}
+
+// Only a narrow surface is exposed to the renderer (no Node.js access). RPC methods are
+// validated against a fixed allowlist in the main process.
 const api: MantegleApi = {
   platform: process.platform,
+  rpc: {
+    invoke: (method, params) => ipcRenderer.invoke(IPC_CHANNELS.rpcInvoke, method, params),
+  },
+  onEvent: (listener, filter) =>
+    subscribe<SidecarEvent>(IPC_CHANNELS.sidecarEvent, (e) => {
+      if (matchesEventFilter(e, filter)) listener(e);
+    }),
+  onLog: (listener) => subscribe<SidecarLogEntry>(IPC_CHANNELS.sidecarLog, listener),
+  getLogs: () => ipcRenderer.invoke(IPC_CHANNELS.sidecarLogs),
 };
 contextBridge.exposeInMainWorld('mantegle', api);

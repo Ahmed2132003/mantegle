@@ -1,4 +1,6 @@
-import type { CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import type { SidecarLogEntry } from '../../../shared/ipc';
 import { useTranslation } from 'react-i18next';
 import { setLanguage } from '../i18n';
 import type { AppLanguage } from '../i18n';
@@ -9,14 +11,68 @@ interface PanelProps {
   hint: string;
   className: string;
   style?: CSSProperties;
+  children?: ReactNode;
 }
 
-function Panel({ testId, title, hint, className, style }: PanelProps) {
+function Panel({ testId, title, hint, className, style, children }: PanelProps) {
   return (
     <section className={`panel ${className}`} data-testid={testId} aria-label={title} style={style}>
       <div className="panel__title">{title}</div>
       <div className="panel__body">{hint}</div>
+      {children}
     </section>
+  );
+}
+
+const MAX_LOG_ROWS = 200;
+
+/** Live sidecar log view. window.mantegle is absent outside Electron (tests, plain browser). */
+export function LogsPanel() {
+  const { t } = useTranslation();
+  const [entries, setEntries] = useState<SidecarLogEntry[]>([]);
+  useEffect(() => {
+    const api = window.mantegle;
+    if (!api) return undefined;
+    let live = true;
+    const off = api.onLog((e) => setEntries((cur) => [...cur, e].slice(-MAX_LOG_ROWS)));
+    void api.getLogs().then((initial) => {
+      if (!live) return;
+      setEntries((cur) => {
+        const seen = new Set(cur.map((e) => e.seq));
+        return [...initial.filter((e) => !seen.has(e.seq)), ...cur].slice(-MAX_LOG_ROWS);
+      });
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
+  return (
+    <div data-testid="logs-panel" aria-label={t('panel.logs')} style={{ padding: '4px 8px' }}>
+      <div style={{ fontWeight: 600 }}>{t('panel.logs')}</div>
+      {entries.length === 0 ? (
+        <div>{t('panel.logsEmpty')}</div>
+      ) : (
+        <ul
+          data-testid="logs-list"
+          style={{
+            margin: 0,
+            padding: 0,
+            listStyle: 'none',
+            maxHeight: 160,
+            overflow: 'auto',
+            fontFamily: 'monospace',
+            fontSize: 11,
+          }}
+        >
+          {entries.map((e) => (
+            <li key={e.seq} data-level={e.level} dir="auto">
+              [{e.source}] {e.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -82,7 +138,9 @@ export function InspectorPanel({ style }: { style?: CSSProperties }) {
       hint={t('panel.inspectorHint')}
       className="panel--side"
       style={style}
-    />
+    >
+      <LogsPanel />
+    </Panel>
   );
 }
 

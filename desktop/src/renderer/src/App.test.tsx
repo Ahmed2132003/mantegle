@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { App } from './App';
 import { LANGUAGE_STORAGE_KEY, setLanguage, t } from './i18n';
 import { App as MainApp } from './main';
+import type { MantegleApi, SidecarLogEntry } from '../../shared/ipc';
 
 beforeEach(async () => {
   await act(async () => {
@@ -105,4 +106,44 @@ test('preserves_smoke_test', () => {
   expect(MainApp).toBe(App);
   render(<MainApp />);
   expect(screen.getByRole('heading').textContent).toBe('Mantegle');
+});
+
+test('logs_panel_empty_without_preload_api', () => {
+  render(<App />);
+  expect(screen.getByTestId('logs-panel').textContent).toContain('No log entries yet');
+});
+
+test('logs_panel_shows_initial_and_live_entries', async () => {
+  const entry = (seq: number, message: string): SidecarLogEntry => ({
+    seq,
+    ts: seq,
+    level: 'info',
+    source: 'manager',
+    message,
+  });
+  let push: (e: SidecarLogEntry) => void = () => undefined;
+  const api: MantegleApi = {
+    platform: 'linux',
+    rpc: { invoke: () => Promise.reject(new Error('unused')) },
+    onEvent: () => () => undefined,
+    onLog: (listener) => {
+      push = listener;
+      return () => {
+        push = () => undefined;
+      };
+    },
+    getLogs: () => Promise.resolve([entry(1, 'first line')]),
+  };
+  Object.defineProperty(window, 'mantegle', { value: api, configurable: true });
+  try {
+    render(<App />);
+    await act(async () => {
+      await new Promise<void>((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByTestId('logs-list').textContent).toContain('first line');
+    act(() => push(entry(2, 'مرحبا')));
+    expect(screen.getByTestId('logs-list').textContent).toContain('مرحبا');
+  } finally {
+    Reflect.deleteProperty(window, 'mantegle');
+  }
 });
