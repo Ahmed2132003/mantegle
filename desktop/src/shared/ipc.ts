@@ -85,6 +85,15 @@ export interface RpcMethods {
     params: { jobId: string };
     result: { jobId: string; state: string; cancelled: boolean };
   };
+  get_saved_template: {
+    params: { path: string };
+    result: { template: Obj; manifest: Obj; issues: unknown[] };
+  };
+  save_template: {
+    params: { name: string; template: Obj; overwrite?: boolean };
+    result: { path: string; status: string; issues: unknown[] };
+  };
+  list_fonts: { params: void; result: { fonts: unknown[] } };
 }
 export type RpcMethodName = keyof RpcMethods;
 
@@ -105,6 +114,9 @@ export const RPC_METHODS = [
   'render_preview',
   'render',
   'cancel',
+  'get_saved_template',
+  'save_template',
+  'list_fonts',
 ] as const satisfies readonly RpcMethodName[];
 
 export function isRpcMethod(value: unknown): value is RpcMethodName {
