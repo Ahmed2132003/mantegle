@@ -1,0 +1,260 @@
+{
+ "version": "mt-engine-p10.1",
+ "canvas": {
+  "w": 320,
+  "h": 240
+ },
+ "duration": 5.0,
+ "video_box": {
+  "x": 20,
+  "y": 30,
+  "w": 280,
+  "h": 160,
+  "mode": "fit"
+ },
+ "background": {
+  "type": "color",
+  "value": "#203040"
+ },
+ "background_png": "png/0b80ebce75cf1e1b244bfed2bdc45963bd83b6c592f3832a85e890f8ad256be4.png",
+ "foreground_png": null,
+ "items": [
+  {
+   "id": "it000_2a772ac7a5d4",
+   "sprite_png": "png/3432a1047dc4591edbb1cc95b03cfecd2211b9fe3b46f83070cdefdba4594499.png",
+   "start": 0.0,
+   "end": 2.0,
+   "cx": 160.0,
+   "cy": 120.0,
+   "anim": "fade",
+   "anim_dur": 0.5,
+   "out": true,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 83,
+   "h": 60
+  },
+  {
+   "id": "it001_7b225e196aca",
+   "sprite_png": "png/bc8eb788a0e571904fc351cb316326a0ed312c16ca1b38f6a81ab7c7f462eb1e.png",
+   "start": 0.0,
+   "end": 2.0,
+   "cx": 160.0,
+   "cy": 197.9,
+   "anim": "slide_up",
+   "anim_dur": 0.5,
+   "out": true,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 146,
+   "h": 65
+  },
+  {
+   "id": "it002_863bca11e0f0",
+   "sprite_png": "png/23aa3c4ae2f29985afe675f36ab57f2d7ab07e00a8bee1afef740cec9bf404ee.png",
+   "start": 0.0,
+   "end": 2.0,
+   "cx": 160.0,
+   "cy": 44.6,
+   "anim": "zoom_in",
+   "anim_dur": 0.5,
+   "out": true,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 148,
+   "h": 70
+  },
+  {
+   "id": "it003_96d4a4afbf45",
+   "sprite_png": "png/e74e75d7c11d1b66dfefddbf98aa560b72fa231ed55c1d929f0f40096d89b6d0.png",
+   "start": 0.5,
+   "end": 2.5,
+   "cx": 160.0,
+   "cy": 120.0,
+   "anim": "pop",
+   "anim_dur": 0.5,
+   "out": true,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 90,
+   "h": 76
+  },
+  {
+   "id": "it004_faad9b967909",
+   "sprite_png": "png/84b04f8a8031cf71c810611443fe6f08ca88ef8b92506be8503646bcad4d76a0.png",
+   "start": 0.0,
+   "end": 2.0,
+   "cx": 160.0,
+   "cy": 50.1,
+   "anim": "spin_in",
+   "anim_dur": 0.5,
+   "out": true,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 167,
+   "h": 81
+  },
+  {
+   "id": "it005_b2bc71e3b44b",
+   "sprite_png": "png/0a87e6a43e276e2633d26f047920e6abcba27ac250404a37644db65c23c09299.png",
+   "start": 0.0,
+   "end": 2.0,
+   "cx": 160.0,
+   "cy": 188.4,
+   "anim": "reveal",
+   "anim_dur": 0.5,
+   "out": true,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 156,
+   "h": 84
+  },
+  {
+   "id": "it006_f7e221d1e776",
+   "sprite_png": "png/33a88e852ff676a8a5d0df5cf21c53c46a9dbe0a41bd3436799260d5c2875611.png",
+   "start": 0.2,
+   "end": 2.0,
+   "cx": 160.0,
+   "cy": 120.0,
+   "anim": "slide_left",
+   "anim_dur": 0.5,
+   "out": true,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 246,
+   "h": 91
+  },
+  {
+   "id": "it007_e400658742f5",
+   "sprite_png": "png/382de3c6f9b5639fb25839895669520b0ef7e038fc6b4cca938e632c2f0e4e12.png",
+   "start": 0.1,
+   "end": 2.0,
+   "cx": 160.0,
+   "cy": 57.1,
+   "anim": "drop",
+   "anim_dur": 0.5,
+   "out": true,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 136,
+   "h": 95
+  },
+  {
+   "id": "it008_da4f941c7717",
+   "sprite_png": "png/556186ebe15b72d4a74beab2b01b79a9f23df1d6bd76717907d50f08d370098f.png",
+   "start": 0.0,
+   "end": 1.0,
+   "cx": 160.0,
+   "cy": 158.0,
+   "anim": "fade",
+   "anim_dur": 0.2,
+   "out": false,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 145,
+   "h": 63
+  },
+  {
+   "id": "it009_55b259957a85",
+   "sprite_png": "png/9e3680b32fb43ff473f7f4d439663a4a30a1e8e79c2add27b10388697f5df7f5.png",
+   "start": 1.0,
+   "end": 2.1176470588235294,
+   "cx": 160.0,
+   "cy": 158.0,
+   "anim": "fade",
+   "anim_dur": 0.2,
+   "out": false,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 157,
+   "h": 63
+  },
+  {
+   "id": "it010_31d0fe399529",
+   "sprite_png": "png/72dbeff99ad88117bce2fb03805b96e986e08489efaa760aee9bbecaa34ca165.png",
+   "start": 2.1176470588235294,
+   "end": 3.0,
+   "cx": 160.0,
+   "cy": 158.0,
+   "anim": "fade",
+   "anim_dur": 0.2,
+   "out": false,
+   "opacity": 1.0,
+   "rtl": false,
+   "w": 121,
+   "h": 63
+  }
+ ],
+ "caption_groups": [
+  {
+   "stream": 0,
+   "ref": "box",
+   "mode": "words",
+   "groups": [
+    {
+     "start": 0.0,
+     "end": 1.0,
+     "words": [
+      [
+       "hello",
+       false
+      ],
+      [
+       "brave",
+       false
+      ]
+     ],
+     "text": "hello brave"
+    },
+    {
+     "start": 1.0,
+     "end": 2.1176470588235294,
+     "words": [
+      [
+       "world",
+       false
+      ],
+      [
+       "second",
+       false
+      ]
+     ],
+     "text": "world second"
+    },
+    {
+     "start": 2.1176470588235294,
+     "end": 3.0,
+     "words": [
+      [
+       "line",
+       false
+      ],
+      [
+       "here",
+       false
+      ]
+     ],
+     "text": "line here"
+    }
+   ]
+  }
+ ],
+ "cache_dir": ".",
+ "_fixture": {
+  "times": [
+   0.1,
+   0.35,
+   0.6,
+   1.0,
+   1.7
+  ],
+  "golden": [
+   "golden_0100.png",
+   "golden_0350.png",
+   "golden_0600.png",
+   "golden_1000.png",
+   "golden_1700.png"
+  ],
+  "note": "generated by tools/mt_make_p18a_fixture.py; no video, so render_still draws a mid-grey placeholder in video_box"
+ }
+}
