@@ -35,6 +35,8 @@ const en = {
     mediaPending: 'processing',
     mediaMissing: 'unavailable',
     mediaPath: 'or type a file path',
+    fontDefault: 'Default font',
+    fontPath: 'or type a font name / path',
   },
   gallery: {
     title: 'Templates',
@@ -46,6 +48,12 @@ const en = {
     soon: 'Coming soon',
     warning: 'Has warnings',
     invalid: 'Invalid',
+    saveStyle: 'Save as style',
+    styleName: 'Style name',
+    styleExists: 'A style with this name already exists. Overwrite it?',
+    overwrite: 'Overwrite',
+    cancel: 'Cancel',
+    styleFailed: 'Could not save the style',
   },
 };
 
@@ -80,6 +88,8 @@ const ar = {
     mediaPending: 'قيد المعالجة',
     mediaMissing: 'غير متاح',
     mediaPath: 'أو اكتب مسار الملف',
+    fontDefault: 'الخط الافتراضي',
+    fontPath: 'أو اكتب اسم الخط / مساره',
   },
   gallery: {
     title: 'القوالب',
@@ -91,6 +101,12 @@ const ar = {
     soon: 'قريبًا',
     warning: 'يحتوي تحذيرات',
     invalid: 'غير صالح',
+    saveStyle: 'حفظ كنمط',
+    styleName: 'اسم النمط',
+    styleExists: 'يوجد نمط بهذا الاسم بالفعل. هل تريد استبداله؟',
+    overwrite: 'استبدال',
+    cancel: 'إلغاء',
+    styleFailed: 'تعذّر حفظ النمط',
   },
 };
 

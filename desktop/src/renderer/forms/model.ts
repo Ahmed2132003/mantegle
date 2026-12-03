@@ -3,9 +3,13 @@ export type Obj = Record<string, unknown>;
 
 /** `visibleIf` as the engine writes it: show the field when the referenced field equals `eq` or is one of `in`. */
 export interface VisibleIf {
-  path: string;
+  /** Leaf conditions: path + eq | ne | in. Composite conditions: all / any (nesting <= 4, see mt.engine.manifest). */
+  path?: string;
   eq?: unknown;
+  ne?: unknown;
   in?: unknown[];
+  all?: VisibleIf[];
+  any?: VisibleIf[];
 }
 export interface ManifestField {
   path: string;
@@ -24,6 +28,8 @@ export interface ManifestGroup {
   label_ar?: string | undefined;
   label_en?: string | undefined;
   scope?: string | undefined;
+  /** Path (same scope) of a bool field of this group: while it is false the group's other fields are hidden. */
+  gate?: string | undefined;
   fields: ManifestField[];
 }
 export interface Manifest {
@@ -38,6 +44,9 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const num = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+/** A visibleIf we can evaluate: a leaf with a path or an all/any list; anything else is ignored (the field shows). */
+const isCondition = (v: unknown): boolean =>
+  isObj(v) && (typeof v['path'] === 'string' || Array.isArray(v['all']) || Array.isArray(v['any']));
 
 function parseField(raw: unknown): ManifestField | null {
   if (!isObj(raw)) return null;
@@ -56,7 +65,7 @@ function parseField(raw: unknown): ManifestField | null {
     max: num(raw['max']),
     options: Array.isArray(options) ? options : undefined,
     advanced: str(raw['advanced']),
-    visibleIf: isObj(vi) && typeof vi['path'] === 'string' ? (vi as unknown as VisibleIf) : undefined,
+    visibleIf: isCondition(vi) ? (vi as unknown as VisibleIf) : undefined,
   };
 }
 
@@ -74,6 +83,7 @@ export function parseManifest(raw: unknown): Manifest | null {
       label_ar: str(g['label_ar']),
       label_en: str(g['label_en']),
       scope: str(g['scope']),
+      gate: str(g['gate']),
       fields,
     });
   }
@@ -162,10 +172,23 @@ export function effectiveValue(m: Manifest, cfg: unknown, g: ManifestGroup, path
  * referenced field's default; an unknown condition shape shows the field (fail open).
  */
 export function isFieldVisible(m: Manifest, cfg: unknown, g: ManifestGroup, f: ManifestField): boolean {
-  const vi = f.visibleIf;
-  if (!vi) return true;
-  const v = effectiveValue(m, cfg, g, vi.path);
-  if ('eq' in vi && v !== vi.eq) return false;
-  if (Array.isArray(vi.in) && !vi.in.includes(v)) return false;
+  // Group gate: while the gate bool is false the group's OTHER fields are hidden; the gate field itself always shows.
+  if (g.gate !== undefined && g.fields.some((x) => x.path === g.gate)) {
+    if (f.path === g.gate) return true;
+    if (!effectiveValue(m, cfg, g, g.gate)) return false;
+  }
+  return f.visibleIf === undefined || holds(m, cfg, g, f.visibleIf, 0);
+}
+
+/** Leaf {path, eq | ne | in} or composite {all: [..]} / {any: [..]}; deeper than 4 levels or malformed = shown. */
+function holds(m: Manifest, cfg: unknown, g: ManifestGroup, c: VisibleIf, depth: number): boolean {
+  if (typeof c !== 'object' || c === null || depth > 4) return true;
+  if (Array.isArray(c.all)) return c.all.every((x) => holds(m, cfg, g, x, depth + 1));
+  if (Array.isArray(c.any)) return c.any.length === 0 || c.any.some((x) => holds(m, cfg, g, x, depth + 1));
+  if (typeof c.path !== 'string') return true;
+  const v = effectiveValue(m, cfg, g, c.path);
+  if ('eq' in c && v !== c.eq) return false;
+  if ('ne' in c && v === c.ne) return false;
+  if (Array.isArray(c.in) && !c.in.includes(v)) return false;
   return true;
 }

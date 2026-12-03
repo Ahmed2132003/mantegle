@@ -5,8 +5,8 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { MantegleApi, RpcErrorInfo, RpcMethods, RpcOutcome } from '../../shared/ipc';
 import { selectProject } from '../store/projectStore';
 import type { ProjectState } from '../store/projectStore';
-import { parseManifest, setByPath } from './model';
-import type { Manifest } from './model';
+import { TEMPLATE_NAMESPACES, parseManifest, setByPath } from './model';
+import type { Manifest, Obj } from './model';
 import { EMPTY_MAPPED, mapIssues, toIssues } from './validation';
 import type { Issue, MappedIssues } from './validation';
 
@@ -46,6 +46,72 @@ export function toTemplateEntries(raw: readonly unknown[]): TemplateEntry[] {
   return out;
 }
 
+type CallMethod = EngineMethod | 'get_saved_template' | 'save_template' | 'list_fonts';
+
+/** One font of the project's fonts folder (list_fonts). */
+export interface FontEntry {
+  name: string;
+  file: string;
+  path: string;
+}
+
+const isRec = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const strOf = (o: Obj | null, k: string): string =>
+  o !== null && typeof o[k] === 'string' ? (o[k] as string) : '';
+
+export function toFontEntries(raw: readonly unknown[]): FontEntry[] {
+  const out: FontEntry[] = [];
+  for (const r of raw) {
+    const o = isRec(r) ? r : null;
+    const path = typeof r === 'string' ? r : strOf(o, 'path');
+    if (path === '') continue;
+    const file = strOf(o, 'file') || (path.split(/[\\/]/).pop() ?? path);
+    const name = strOf(o, 'name') || file.replace(/\.[^.]+$/, '');
+    out.push({ name, file, path });
+  }
+  return out;
+}
+
+export type SaveStyleResult = { ok: true; path: string } | { ok: false; error: RpcErrorInfo };
+
+/** The job keys a saved template (templates/*.json) shares with a job, each with the shape it must have to be copied. */
+const STYLE_KEYS: Record<'canvas' | 'video_box' | 'background' | 'layers', (v: unknown) => boolean> = {
+  canvas: Array.isArray,
+  video_box: isRec,
+  background: isRec,
+  layers: Array.isArray,
+};
+const STYLE_NAMES = Object.keys(STYLE_KEYS) as (keyof typeof STYLE_KEYS)[];
+
+/** Job -> saved-template dict: template_id, canvas, video_box, background, layers and the template's own namespace. */
+export function styleFromJob(job: Obj): Obj {
+  const tpl: Obj = {};
+  const tid = job['template_id'];
+  if (typeof tid === 'number' && Number.isInteger(tid) && tid >= 1 && tid <= 5) tpl['template_id'] = tid;
+  for (const k of STYLE_NAMES) {
+    const v = job[k];
+    if (v !== undefined && STYLE_KEYS[k](v)) tpl[k] = v;
+  }
+  const ns = typeof tid === 'number' ? TEMPLATE_NAMESPACES[tid] : undefined;
+  const nsv = ns === undefined ? undefined : job[ns];
+  if (ns !== undefined && isRec(nsv)) {
+    tpl[ns] = nsv;
+    if (tid === 3) tpl['t3_style'] = true; // saved-template schema: t3_style requires template_id 3 and t3
+  }
+  return tpl;
+}
+
+/** Copies a saved style into a job (call inside an edit recipe): only keys the style has, in the right shape. */
+export function applyStyle(job: Obj, id: number, style: Obj): void {
+  for (const k of STYLE_NAMES) {
+    const v = style[k];
+    if (v !== undefined && STYLE_KEYS[k](v)) job[k] = v;
+  }
+  const ns = TEMPLATE_NAMESPACES[id];
+  const nsv = ns === undefined ? undefined : style[ns];
+  if (ns !== undefined && isRec(nsv)) job[ns] = nsv;
+}
+
 export interface FormDeps {
   project: StoreApi<ProjectState>;
   rpc: () => MantegleApi['rpc'] | undefined;
@@ -63,6 +129,12 @@ export interface FormState {
   mapped: MappedIssues;
   validating: boolean;
   validationError: RpcErrorInfo | null;
+  /** Installed fonts from list_fonts (null until loaded); loaded lazily, once per store. */
+  fonts: FontEntry[] | null;
+  fontsError: RpcErrorInfo | null;
+  savingStyle: boolean;
+  /** Last failed saveCurrentAsStyle (e.g. TEMPLATE_EXISTS); cleared by the next attempt. */
+  styleError: RpcErrorInfo | null;
   /** Reloads built-ins + saved styles; on failure the previous list stays (see `templatesError`). */
   loadTemplates(): Promise<void>;
   /** Loads the manifest and sets job.template_id (undoable). Resolves false when nothing was selected. */
@@ -70,6 +142,10 @@ export interface FormState {
   /** Writes one field (full cfg path) as an undoable, mergeable command; undefined deletes the key. */
   setValue(path: string, value: unknown): void;
   validateNow(): Promise<void>;
+  /** Lazy, cached list_fonts; a failure leaves `fonts` null so a later call retries. */
+  loadFonts(): Promise<void>;
+  /** Builds a saved-template dict from the current job and saves it (save_template), then reloads the gallery. */
+  saveCurrentAsStyle(name: string, overwrite?: boolean): Promise<SaveStyleResult>;
   dispose(): void;
 }
 
@@ -85,9 +161,10 @@ export function createFormStore(deps: FormDeps): StoreApi<FormState> {
   let valSeq = 0;
   let selSeq = 0;
   let unsub: () => void = () => undefined;
+  let fontsP: Promise<void> | null = null;
 
   return createStore<FormState>()((set, get) => {
-    const call = async <M extends EngineMethod>(
+    const call = async <M extends CallMethod>(
       method: M,
       params: RpcMethods[M]['params'],
     ): Promise<RpcOutcome<RpcMethods[M]['result']>> => {
@@ -157,6 +234,10 @@ export function createFormStore(deps: FormDeps): StoreApi<FormState> {
       mapped: EMPTY_MAPPED,
       validating: false,
       validationError: null,
+      fonts: null,
+      fontsError: null,
+      savingStyle: false,
+      styleError: null,
 
       loadTemplates: async () => {
         set({ loading: true });
@@ -171,14 +252,19 @@ export function createFormStore(deps: FormDeps): StoreApi<FormState> {
       selectTemplate: async (entry) => {
         if (entry.comingSoon) return false;
         const run = ++selSeq;
-        const out = await call('get_manifest', { template_id: entry.id });
+        const saved = entry.saved && entry.path !== undefined;
+        const out = saved
+          ? await call('get_saved_template', { path: entry.path as string })
+          : await call('get_manifest', { template_id: entry.id });
         if (run !== selSeq) return false;
         if (!out.ok) {
           // e.g. MANIFEST_UNKNOWN_TEMPLATE (Template 4): shown, cfg untouched.
           set({ selected: entry, manifest: null, manifestError: out.error, mapped: EMPTY_MAPPED });
           return false;
         }
-        const manifest = parseManifest(out.result);
+        const result = out.result as Obj;
+        const manifest = parseManifest(saved ? result['manifest'] : result);
+        const style = saved && isRec(result['template']) ? result['template'] : null;
         if (manifest === null) {
           set({
             selected: entry,
@@ -198,8 +284,9 @@ export function createFormStore(deps: FormDeps): StoreApi<FormState> {
           (d) => {
             if (entry.id === 1) delete d.job['template_id']; // Template 1 jobs carry no template_id
             else d.job['template_id'] = entry.id;
+            if (style !== null) applyStyle(d.job, entry.id, style);
           },
-          { label: 'template' },
+          { label: saved ? 'style' : 'template' },
         );
         schedule();
         return true;
@@ -212,6 +299,43 @@ export function createFormStore(deps: FormDeps): StoreApi<FormState> {
           },
           { label: `form:${path}`, mergeKey: `form:${path}` },
         );
+      },
+
+      loadFonts: () => {
+        if (get().fonts !== null) return Promise.resolve();
+        if (fontsP === null) {
+          fontsP = (async () => {
+            const out = await call('list_fonts', undefined);
+            fontsP = null; // a failure stays retryable; a success is cached in `fonts`
+            if (out.ok) set({ fonts: toFontEntries(out.result.fonts), fontsError: null });
+            else set({ fontsError: out.error });
+          })();
+        }
+        return fontsP;
+      },
+
+      saveCurrentAsStyle: async (name, overwrite = false) => {
+        if (get().savingStyle) {
+          return { ok: false, error: { code: 'BUSY', message: 'a style is already being saved' } };
+        }
+        const failWith = (error: RpcErrorInfo): SaveStyleResult => {
+          set({ savingStyle: false, styleError: error });
+          return { ok: false, error };
+        };
+        const trimmed = name.trim();
+        if (trimmed === '') return failWith({ code: 'NAME_REQUIRED', message: 'a style name is required' });
+        const job = selectProject(deps.project.getState())?.job;
+        if (!job) return failWith({ code: 'NO_PROJECT', message: 'open a project first' });
+        set({ savingStyle: true, styleError: null });
+        const template = styleFromJob(job);
+        const out = await call(
+          'save_template',
+          overwrite ? { name: trimmed, template, overwrite: true } : { name: trimmed, template },
+        );
+        if (!out.ok) return failWith(out.error);
+        set({ savingStyle: false });
+        await get().loadTemplates();
+        return { ok: true, path: out.result.path };
       },
 
       validateNow,

@@ -205,11 +205,14 @@ test('an_unsupported_template_leaves_the_configuration_untouched', async () => {
 
 test('selecting_template_1_removes_template_id_and_a_saved_style_opens_its_base_template', async () => {
   const project = await openProject({ schema_version: 1, template_id: 2 });
-  const { rpc, calls } = rpcWith({ get_manifest: () => ok(MANIFEST) });
+  const { rpc, calls } = rpcWith({
+    get_manifest: () => ok(MANIFEST),
+    get_saved_template: () => ok({ template: {}, manifest: MANIFEST, issues: [] }),
+  });
   const form = makeForm(project, rpc);
   await form.getState().selectTemplate(entry(1));
   expect(jobOf(project)['template_id']).toBeUndefined();
   await form.getState().selectTemplate(entry(2, { saved: true, path: '/t/s.json' }));
-  expect(calls[1]?.params).toEqual({ template_id: 2 });
+  expect(calls[1]).toEqual({ method: 'get_saved_template', params: { path: '/t/s.json' } });
   expect(jobOf(project)['template_id']).toBe(2);
 });

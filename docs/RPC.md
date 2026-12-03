@@ -30,9 +30,26 @@ cancelled and awaited, exit code 0.
 | render_preview | `job`, `t0`, `t1`, `scale`, `cache_dir?` | preview dict |
 | render | `job` | `{jobId, state: "queued", position}` (answered before any event of that job) |
 | cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND` |
+| get_saved_template | `path` | `{template, manifest, issues}` |
+| save_template | `name`, `template`, `overwrite?` | `{path, status, issues}` |
+| list_fonts | - | `{fonts: [{name, file, path}]}` |
 
 `cache_dir` defaults to a temp folder created once per server and removed at shutdown. `render_still` without `cache_dir` is
 uncached (old behaviour). `job` is a job object or a path to a `*_job.json`.
+
+## Saved styles and fonts (added in P16, protocol_version stays 1)
+Saved styles are the `templates/*.json` files that `mt.ask.maybe_save_template` writes and `list_templates(include_saved)` lists.
+- `get_saved_template {path}`: `path` is the `path` of a saved `list_templates` entry. It must be an absolute `*.json` file directly
+  inside the templates folder; anything else (other folders, `..`, symlinks that leave the folder, relative paths) is
+  `INVALID_ARGUMENT`. Result `{template, manifest, issues}`: the parsed dict, `derive_saved_manifest(template)` and the
+  `validate_saved_template` issues (all warnings). Errors: `TEMPLATE_NOT_FOUND`, `TEMPLATE_UNREADABLE` (I/O error, bad JSON, not an object).
+- `save_template {name, template, overwrite?}`: writes `templates/<safe name>.json`. `safe name` is `name` with every character that is
+  not a letter, digit, underscore, hyphen or space removed and the rest trimmed, or `template` when nothing is left (the rule of
+  `maybe_save_template`). `name` must be a non-empty string and `template` an object (else `INVALID_ARGUMENT`). An existing file is
+  refused with `TEMPLATE_EXISTS` (details `{path, name}`) unless `overwrite` is `true`. Schema findings never block the save: result
+  `{path, status: "ok" | "warning" | "invalid", issues}`. I/O failures are `TEMPLATE_WRITE_FAILED`.
+- `list_fonts`: `{fonts: [{name, file, path}]}` for the font files in the `fonts` folder (`mt.fonts.list_local_fonts`, same order);
+  `name` is the file stem. System fonts are not listed; a font field also accepts a font name or a path.
 
 ## Lifecycle
 Renders run one at a time on a single worker (FIFO). `render_still`/`render_preview` take the same engine lock, so they wait

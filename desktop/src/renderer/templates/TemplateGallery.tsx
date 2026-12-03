@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,17 @@ export function TemplateGallery({ store }: { store: StoreApi<FormState> }) {
   const loading = useStore(store, (s) => s.loading);
   const error = useStore(store, (s) => s.templatesError);
   const selected = useStore(store, (s) => s.selected);
+  const saving = useStore(store, (s) => s.savingStyle);
+  const styleError = useStore(store, (s) => s.styleError);
+  const [styleName, setStyleName] = useState('');
+  const saveStyle = (overwrite: boolean): void => {
+    void store
+      .getState()
+      .saveCurrentAsStyle(styleName, overwrite)
+      .then((r) => {
+        if (r.ok) setStyleName('');
+      });
+  };
 
   useEffect(() => {
     void store.getState().loadTemplates();
@@ -35,6 +46,48 @@ export function TemplateGallery({ store }: { store: StoreApi<FormState> }) {
         </button>
         {loading && <span data-testid="gallery-loading">{t('gallery.loading')}</span>}
       </div>
+      <div data-testid="gallery-save-style" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+        <input
+          type="text"
+          dir="auto"
+          data-testid="gallery-style-name"
+          aria-label={t('gallery.styleName')}
+          placeholder={t('gallery.styleName')}
+          value={styleName}
+          onChange={(e) => {
+            setStyleName(e.target.value);
+            if (styleError !== null) store.setState({ styleError: null });
+          }}
+        />
+        <button
+          type="button"
+          data-testid="gallery-style-save"
+          disabled={saving || styleName.trim() === ''}
+          onClick={() => saveStyle(false)}
+        >
+          {t('gallery.saveStyle')}
+        </button>
+      </div>
+      {styleError?.code === 'TEMPLATE_EXISTS' && (
+        <div data-testid="gallery-style-confirm" role="alertdialog" dir="auto">
+          {t('gallery.styleExists')}{' '}
+          <button type="button" data-testid="gallery-style-overwrite" disabled={saving} onClick={() => saveStyle(true)}>
+            {t('gallery.overwrite')}
+          </button>{' '}
+          <button
+            type="button"
+            data-testid="gallery-style-cancel"
+            onClick={() => store.setState({ styleError: null })}
+          >
+            {t('gallery.cancel')}
+          </button>
+        </div>
+      )}
+      {styleError !== null && styleError.code !== 'TEMPLATE_EXISTS' && (
+        <div data-testid="gallery-style-error" role="alert" dir="auto">
+          {t('gallery.styleFailed')}: {styleError.message}
+        </div>
+      )}
       {shownError && (
         <div data-testid="gallery-error" role="alert" dir="auto">
           {t('gallery.failed')}: {shownError.message}

@@ -164,8 +164,58 @@ function MediaControl({
   );
 }
 
+/** Font picker: the project's fonts (list_fonts, loaded once per store), a manual name/path input and the chosen name. */
+function FontControl({ id, value, onChange, store }: ControlProps & { store: StoreApi<FormState> }) {
+  const { t } = useTranslation();
+  const fonts = useStore(store, (s) => s.fonts);
+  useEffect(() => {
+    void store.getState().loadFonts();
+  }, [store]);
+  const current = typeof value === 'string' ? value : '';
+  const match = current === '' ? undefined : fonts?.find((f) => f.path === current);
+  const shown = match?.name ?? (current.split(/[\\/]/).pop() ?? current).replace(/\.[^.]+$/, '');
+  const commit = (v: string): void => onChange(v === '' ? undefined : v); // unset = the engine's default font
+  return (
+    <>
+      <select
+        id={`form-${id}`}
+        data-testid={`input-${id}`}
+        value={match ? match.path : current === '' ? '' : '__current__'}
+        onChange={(e) => {
+          if (e.target.value !== '__current__') commit(e.target.value);
+        }}
+      >
+        <option value="">{t('form.fontDefault')}</option>
+        {current !== '' && !match && <option value="__current__">{current}</option>}
+        {(fonts ?? []).map((f) => (
+          <option key={f.path} value={f.path}>
+            {f.name}
+          </option>
+        ))}
+      </select>
+      <input
+        type="text"
+        dir="ltr"
+        aria-label={t('form.fontPath')}
+        data-testid={`input-${id}-path`}
+        value={current}
+        onChange={(e) => commit(e.target.value)}
+      />
+      {current !== '' && (
+        <span data-testid={`input-${id}-preview`} dir="auto">
+          {shown}
+        </span>
+      )}
+    </>
+  );
+}
+
 function FieldControl(
-  p: ControlProps & { project: ProjectData | null; items: Record<string, MediaItem> },
+  p: ControlProps & {
+    project: ProjectData | null;
+    items: Record<string, MediaItem>;
+    store: StoreApi<FormState>;
+  },
 ): ReactNode {
   const { id, field, value, onChange } = p;
   const common = { id: `form-${id}`, 'data-testid': `input-${id}` };
@@ -182,12 +232,13 @@ function FieldControl(
         />
       );
     case 'number':
+    case 'time': // seconds, same control with a finer step
       return (
         <input
           {...common}
           type="number"
           dir="ltr"
-          step="any"
+          step={field.type === 'time' ? '0.1' : 'any'}
           min={field.min}
           max={field.max}
           value={typeof value === 'number' ? value : ''}
@@ -240,6 +291,21 @@ function FieldControl(
         </>
       );
     }
+    case 'trigger':
+      // Seen in manifests/t3.json: default "" and the label "Trigger phrase" = a string. Any other value stays editable as JSON.
+      return value === undefined || value === null || typeof value === 'string' ? (
+        <input
+          {...common}
+          type="text"
+          dir="auto"
+          value={typeof value === 'string' ? value : ''}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <RawJsonControl {...p} />
+      );
+    case 'font':
+      return <FontControl {...p} />;
     case 'media':
       return <MediaControl {...p} />;
     case 'list':
@@ -303,6 +369,7 @@ export function FormRenderer({
                     value={effectiveValue(manifest, project.job, g, f.path)}
                     project={project}
                     items={items}
+                    store={store}
                     onChange={(v) => store.getState().setValue(path, v)}
                   />
                   {errors.length > 0 && (
