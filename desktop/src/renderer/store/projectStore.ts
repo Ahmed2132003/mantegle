@@ -12,16 +12,20 @@ import type {
   ProjectMethodName,
   ProjectMethods,
   RecentProject,
+  RecoverySnapshot,
   RpcErrorInfo,
 } from '../../shared/ipc';
 import { applyEdit, canRedo, canUndo, createHistory, redo, undo } from './commandStack';
 import type { EditOptions, History } from './commandStack';
 
 export const AUTOSAVE_MS = 2000;
+/** Delay before an edit is mirrored into the recovery snapshot (coalesces bursts such as drags). */
+export const RECOVERY_MS = 250;
 
 export interface StoreDeps {
   api: () => MantegleProjectApi | undefined;
   autosaveMs?: number;
+  recoveryMs?: number;
   now?: () => number;
 }
 
@@ -30,6 +34,8 @@ export interface ProjectState {
   history: History<ProjectData> | null;
   media: MediaStatus[];
   warnings: string[];
+  /** A snapshot newer than the saved project, found on open; accept or discard it. */
+  recovery: RecoverySnapshot | null;
   recent: RecentProject[];
   dirty: boolean;
   error: RpcErrorInfo | null;
@@ -42,6 +48,10 @@ export interface ProjectState {
   undo(): void;
   redo(): void;
   relink(id: string, path: string): Promise<boolean>;
+  /** Make the recovery snapshot the project (and save it). */
+  acceptRecovery(): Promise<boolean>;
+  /** Drop the recovery snapshot and keep the saved project. */
+  discardRecovery(): Promise<boolean>;
   loadRecent(): Promise<void>;
   /** Save now if anything is pending (use before closing / switching project). */
   flush(): Promise<void>;
@@ -56,14 +66,19 @@ const pathParam = (path?: string): { path?: string } => (path === undefined ? {}
 
 export function createProjectStore(deps: StoreDeps): StoreApi<ProjectState> {
   const delay = deps.autosaveMs ?? AUTOSAVE_MS;
+  const recoveryDelay = deps.recoveryMs ?? RECOVERY_MS;
   const now = deps.now ?? Date.now;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
   let chain: Promise<unknown> = Promise.resolve();
 
   return createStore<ProjectState>()((set, get) => {
     const cancelTimer = (): void => {
       if (timer !== null) clearTimeout(timer);
       timer = null;
+      // A pending snapshot would be older than the save that follows; the save also removes the file.
+      if (recoveryTimer !== null) clearTimeout(recoveryTimer);
+      recoveryTimer = null;
     };
 
     const run = async <M extends ProjectMethodName>(
@@ -104,6 +119,16 @@ export function createProjectStore(deps: StoreDeps): StoreApi<ProjectState> {
         timer = null;
         void persist();
       }, delay);
+      // Crash protection: mirror the unsaved state into the recovery snapshot long before the autosave tick.
+      recoveryTimer = setTimeout(
+        () => {
+          recoveryTimer = null;
+          const h = get().history;
+          if (h && get().dirty && get().folder !== null)
+            void run('writeRecovery', { project: h.present });
+        },
+        Math.min(recoveryDelay, delay),
+      );
     };
 
     const refreshMedia = async (): Promise<void> => {
@@ -120,6 +145,7 @@ export function createProjectStore(deps: StoreDeps): StoreApi<ProjectState> {
         history: createHistory(r.project),
         media: r.media,
         warnings: r.warnings,
+        recovery: r.recovery ?? null,
         dirty: r.migrated, // a migrated project is written back (old file is backed up) on the next save
       });
     };
@@ -138,6 +164,7 @@ export function createProjectStore(deps: StoreDeps): StoreApi<ProjectState> {
       history: null,
       media: [],
       warnings: [],
+      recovery: null,
       recent: [],
       dirty: false,
       error: null,
@@ -191,6 +218,27 @@ export function createProjectStore(deps: StoreDeps): StoreApi<ProjectState> {
           { label: 'relink' },
         );
         await refreshMedia();
+        return true;
+      },
+      acceptRecovery: async () => {
+        if (get().recovery === null) return false;
+        cancelTimer();
+        const r = await run('applyRecovery');
+        if (!r) return false;
+        set({
+          folder: r.result.folder,
+          history: createHistory(r.result.project),
+          recovery: null,
+          dirty: false,
+        });
+        await refreshMedia();
+        return true;
+      },
+      discardRecovery: async () => {
+        if (get().recovery === null) return false;
+        const r = await run('discardRecovery');
+        if (!r) return false;
+        set({ recovery: null });
         return true;
       },
       loadRecent: async () => {

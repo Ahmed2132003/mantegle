@@ -1,8 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcRendererEvent } from 'electron';
-import { IPC_CHANNELS, matchesEventFilter } from '../shared/ipc';
+import { IPC_CHANNELS, isMenuCommand, matchesEventFilter } from '../shared/ipc';
 import type {
   MantegleApi,
+  MantegleMenuApi,
   MantegleProjectApi,
   SidecarEvent,
   SidecarLogEntry,
@@ -38,3 +39,12 @@ const projectApi: MantegleProjectApi = {
   invoke: (method, params) => ipcRenderer.invoke(IPC_CHANNELS.projectInvoke, method, params),
 };
 contextBridge.exposeInMainWorld('mantegleProject', projectApi);
+
+// File-menu commands (main -> renderer). Only well-formed commands reach the renderer.
+const menuApi: MantegleMenuApi = {
+  onCommand: (listener) =>
+    subscribe<unknown>(IPC_CHANNELS.menuCommand, (value) => {
+      if (isMenuCommand(value)) listener(value);
+    }),
+};
+contextBridge.exposeInMainWorld('mantegleMenu', menuApi);

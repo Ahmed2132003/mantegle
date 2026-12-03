@@ -324,6 +324,19 @@ def _validate(srv, p):
     return {"valid": not [i for i in out if level(i) not in ("warning", "warn")], "issues": out}
 
 
+@rpc_method("migrate_job")
+def _migrate_job(srv, p):
+    """P14: mt.engine.schema.migrate on a copy of a job object (never downgrades; a newer schema_version is unchanged)."""
+    from mt.engine import schema as sc
+    job = p.get("job")
+    if not isinstance(job, dict):
+        raise _err("INVALID_ARGUMENT", "'job' must be a job object", {"param": "job"})
+    before = sc._version(job)
+    out = sc.migrate(job)
+    after = sc._version(out)
+    return {"job": out, "from_version": before, "to_version": after, "migrated": after != before}
+
+
 @rpc_method("probe", slow=True)
 def _probe(srv, p):
     from mt.engine import media

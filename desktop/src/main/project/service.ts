@@ -1,7 +1,7 @@
 // Project lifecycle (main process, no Electron imports): .mtproj folders, atomic persistence, recent projects,
 // relinking. Every write goes through one queue, so autosave can never interleave with a manual save.
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { ENGINE_SCHEMA_VERSION, PROJECT_FORMAT_VERSION, emptyProject } from '../../shared/ipc';
 import type {
@@ -9,6 +9,7 @@ import type {
   OpenResult,
   ProjectData,
   RecentProject,
+  RecoverySnapshot,
   SaveResult,
 } from '../../shared/ipc';
 import {
@@ -27,6 +28,9 @@ import {
 type Obj = Record<string, unknown>;
 
 export const TMP_SUFFIX = '.tmp';
+/** Autosave recovery snapshot, kept apart from project.json: <folder>/recovery/autosave.json. */
+export const RECOVERY_DIR = 'recovery';
+export const RECOVERY_FILE = 'autosave.json';
 
 export interface FsOps {
   rename(from: string, to: string): Promise<void>;
@@ -157,8 +161,11 @@ export class RecentStore {
   }
 }
 
-/** Engine job-schema migration hook: receives a copy of the job, returns the migrated job (may be async). */
-export type JobMigrator = (job: Obj) => Promise<Obj> | Obj;
+/**
+ * Engine job-schema migration hook: receives a copy of the job, returns the migrated job (may be async).
+ * Returning null means "the engine is not reachable": the job opens unchanged with JOB_MIGRATION_PENDING.
+ */
+export type JobMigrator = (job: Obj) => Promise<Obj | null> | Obj | null;
 
 export interface ProjectServiceOptions {
   recentFile: string;
@@ -175,11 +182,13 @@ export class ProjectService {
   private readonly recentStore: RecentStore;
   private readonly ops: FsOps;
   private readonly exists: (p: string) => boolean;
+  private readonly now: () => number;
   private readonly migrator: JobMigrator | undefined;
 
   constructor(o: ProjectServiceOptions) {
     this.ops = o.ops ?? realOps;
     this.exists = o.exists ?? existsSync;
+    this.now = o.now ?? Date.now;
     this.migrator = o.migrateJob;
     this.recentStore = new RecentStore(o.recentFile, {
       ops: this.ops,
@@ -215,6 +224,83 @@ export class ProjectService {
     const file = join(folder, PROJECT_FILE);
     await backupBeforeOverwrite(file);
     await atomicWriteFile(file, text, this.ops);
+    await this.clearRecovery(folder); // the snapshot is older than what was just saved
+  }
+
+  private recoveryPath(folder: string): string {
+    return join(folder, RECOVERY_DIR, RECOVERY_FILE);
+  }
+
+  private async clearRecovery(folder: string): Promise<boolean> {
+    try {
+      await rm(this.recoveryPath(folder));
+      return true;
+    } catch {
+      return false; // nothing to remove (or not removable: open() still ignores a snapshot older than project.json)
+    }
+  }
+
+  /** The snapshot, if it exists, parses, and is not older than project.json. Anything else yields a warning or null. */
+  private async readRecovery(folder: string, warnings: string[]): Promise<RecoverySnapshot | null> {
+    const file = this.recoveryPath(folder);
+    let snapMtime: number;
+    try {
+      snapMtime = (await stat(file)).mtimeMs;
+    } catch {
+      return null;
+    }
+    try {
+      const raw = JSON.parse(await readFile(file, 'utf8')) as {
+        savedAt?: unknown;
+        project?: unknown;
+      };
+      const project = ProjectService.valid(raw.project);
+      if (typeof raw.savedAt !== 'number') throw new Error('savedAt missing');
+      const projectMtime = (await stat(join(folder, PROJECT_FILE))).mtimeMs;
+      if (snapMtime < projectMtime) {
+        await this.clearRecovery(folder); // stale: project.json was saved after it
+        return null;
+      }
+      return { savedAt: raw.savedAt, project };
+    } catch {
+      warnings.push('RECOVERY_CORRUPT');
+      return null;
+    }
+  }
+
+  /** Writes the autosave snapshot (atomic). project.json is never touched. */
+  writeRecovery(project: ProjectData): Promise<{ savedAt: number }> {
+    return this.enqueue(async () => {
+      if (this.folder === null) throw new ProjectError('NO_PROJECT', 'no project is open');
+      const p = ProjectService.valid(project);
+      const savedAt = this.now();
+      await mkdir(join(this.folder, RECOVERY_DIR), { recursive: true });
+      await atomicWriteFile(
+        this.recoveryPath(this.folder),
+        JSON.stringify({ savedAt, project: p }),
+        this.ops,
+      );
+      return { savedAt };
+    });
+  }
+
+  /** Makes the snapshot the saved project (project.json is backed up like any overwrite), then removes it. */
+  applyRecovery(): Promise<SaveResult> {
+    return this.enqueue(async () => {
+      if (this.folder === null) throw new ProjectError('NO_PROJECT', 'no project is open');
+      const snap = await this.readRecovery(this.folder, []);
+      if (snap === null)
+        throw new ProjectError('NO_RECOVERY', 'there is no recovery snapshot to apply');
+      await this.write(this.folder, snap.project);
+      return { folder: this.folder, project: snap.project };
+    });
+  }
+
+  discardRecovery(): Promise<{ discarded: boolean }> {
+    return this.enqueue(async () => {
+      if (this.folder === null) throw new ProjectError('NO_PROJECT', 'no project is open');
+      return { discarded: await this.clearRecovery(this.folder) };
+    });
   }
 
   private async migrateJob(job: Obj, warnings: string[]): Promise<{ job: Obj; changed: boolean }> {
@@ -232,7 +318,12 @@ export class ProjectService {
       return { job, changed: false };
     }
     try {
-      return { job: await this.migrator(structuredClone(job)), changed: true };
+      const migrated = await this.migrator(structuredClone(job));
+      if (migrated === null) {
+        warnings.push(`JOB_MIGRATION_PENDING:${ver}`);
+        return { job, changed: false };
+      }
+      return { job: migrated, changed: true };
     } catch (e) {
       throw new ProjectError(
         'PROJECT_MIGRATION_FAILED',
@@ -269,7 +360,10 @@ export class ProjectService {
       try {
         text = await readFile(join(folder, PROJECT_FILE), 'utf8');
       } catch (e) {
-        throw new ProjectError('PROJECT_NOT_FOUND', `no ${PROJECT_FILE} in ${folder}: ${errMsg(e)}`);
+        throw new ProjectError(
+          'PROJECT_NOT_FOUND',
+          `no ${PROJECT_FILE} in ${folder}: ${errMsg(e)}`,
+        );
       }
       const parsed = parseProject(text);
       const warnings = [...parsed.warnings];
@@ -277,6 +371,8 @@ export class ProjectService {
       const project: ProjectData = { ...parsed.project, job: m.job };
       await removeStaleTemps(folder);
       this.folder = folder;
+      const recovery = await this.readRecovery(folder, warnings);
+      if (recovery !== null) warnings.push('RECOVERY_AVAILABLE');
       await this.recentStore.add(folder);
       return {
         folder,
@@ -284,6 +380,7 @@ export class ProjectService {
         media: checkMedia(project.media, folder, this.exists),
         warnings,
         migrated: parsed.migrated || m.changed,
+        ...(recovery !== null ? { recovery } : {}),
       };
     });
   }
