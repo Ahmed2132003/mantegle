@@ -49,6 +49,12 @@ const en = {
     audioOnly: 'Audio',
   },
   language: { other: 'العربية', switchTo: 'Switch language' },
+  recovery: {
+    title: 'Recover unsaved changes?',
+    body: 'The app closed before your last edits were saved. Restore them or keep the saved project.',
+    accept: 'Restore',
+    discard: 'Discard',
+  },
 };
 
 const ar = {
@@ -96,6 +102,12 @@ const ar = {
     audioOnly: 'صوت',
   },
   language: { other: 'English', switchTo: 'تبديل اللغة' },
+  recovery: {
+    title: 'استرجاع التغييرات غير المحفوظة؟',
+    body: 'أُغلق التطبيق قبل حفظ آخر تعديلاتك. استرجعها أو أبقِ المشروع المحفوظ.',
+    accept: 'استرجاع',
+    discard: 'تجاهل',
+  },
 };
 
 function isLanguage(value: unknown): value is AppLanguage {

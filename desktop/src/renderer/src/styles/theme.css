@@ -158,3 +158,12 @@ body {
   background: var(--color-accent-soft);
   outline: none;
 }
+
+.recovery-prompt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #3a2f12;
+  border-bottom: 1px solid #8a6d1f;
+}
