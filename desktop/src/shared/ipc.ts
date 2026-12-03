@@ -55,9 +55,19 @@ export interface RpcMethods {
       audio: unknown;
     };
   };
-  make_proxy: { params: { src: string; height?: number } & Cache; result: Obj };
-  thumbnails: { params: { src: string; n: number; height?: number } & Cache; result: Obj };
-  waveform: { params: { src: string; buckets?: number } & Cache; result: Obj };
+  /** `progressId` (optional) is echoed in the {event:'progress'} events of the call (docs/RPC.md). */
+  make_proxy: {
+    params: { src: string; height?: number; progressId?: string } & Cache;
+    result: Obj;
+  };
+  thumbnails: {
+    params: { src: string; n: number; height?: number; progressId?: string } & Cache;
+    result: Obj;
+  };
+  waveform: {
+    params: { src: string; buckets?: number; progressId?: string } & Cache;
+    result: Obj;
+  };
   export_timeline: { params: { job: Job } & Cache; result: Obj };
   render_still: {
     params: { job: Job; t: number; out_path: string } & Cache;
@@ -195,6 +205,28 @@ export interface RecentProject {
   exists: boolean;
 }
 
+/** Import preference: 'copy' puts a copy under <project>/media, 'link' references the original file in place. */
+export type ImportMode = 'copy' | 'link';
+export interface ImportSkip {
+  path: string;
+  code: 'DUPLICATE' | 'NOT_FOUND' | 'NOT_A_FILE' | 'COPY_FAILED';
+  message: string;
+  /** DUPLICATE: id of the entry that already holds this file. */
+  id?: string;
+}
+/** `project` already contains the new entries; `imported` lists their ids (ids derive from the source path). */
+export interface ImportResult {
+  project: ProjectData;
+  imported: string[];
+  skipped: ImportSkip[];
+}
+
+/** Generated cache of one removed media item: its source file and the asset files the renderer knows (main/project/cacheCleanup.ts). */
+export interface CacheCleanupItem {
+  source: string;
+  files: string[];
+}
+
 export function emptyProject(): ProjectData {
   return {
     version: PROJECT_FORMAT_VERSION,
@@ -213,6 +245,14 @@ export interface ProjectMethods {
   recent: { params: void; result: RecentProject[] };
   checkMedia: { params: { project: ProjectData }; result: MediaStatus[] };
   relink: { params: { project: ProjectData; id: string; path: string }; result: ProjectData };
+  /** Native multi-file dialog; null = cancelled. */
+  pickMedia: { params: void; result: string[] | null };
+  importMedia: {
+    params: { project: ProjectData; paths: string[]; mode: ImportMode };
+    result: ImportResult;
+  };
+  /** Deletes the generated cache files of removed media from <project>/cache (never the media itself). */
+  cleanupCache: { params: { items: CacheCleanupItem[] }; result: { removed: number } };
   writeRecovery: { params: { project: ProjectData }; result: { savedAt: number } };
   applyRecovery: { params: void; result: SaveResult };
   discardRecovery: { params: void; result: { discarded: boolean } };
@@ -227,6 +267,9 @@ export const PROJECT_METHODS = [
   'recent',
   'checkMedia',
   'relink',
+  'pickMedia',
+  'importMedia',
+  'cleanupCache',
   'writeRecovery',
   'applyRecovery',
   'discardRecovery',
@@ -242,6 +285,8 @@ export interface MantegleProjectApi {
     method: M,
     params?: ProjectMethods[M]['params'],
   ): Promise<RpcOutcome<ProjectMethods[M]['result']>>;
+  /** Absolute path of a dropped File (sandboxed renderers have no File.path); absent outside Electron. */
+  pathForFile?(file: object): string;
 }
 
 /** File-menu commands: main (menu click) -> renderer, over IPC_CHANNELS.menuCommand. */

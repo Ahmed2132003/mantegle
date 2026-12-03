@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import { IPC_CHANNELS, isMenuCommand, matchesEventFilter } from '../shared/ipc';
 import type {
@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('mantegle', api);
 // Project persistence: a second narrow surface (typed method allowlist enforced in the main process).
 const projectApi: MantegleProjectApi = {
   invoke: (method, params) => ipcRenderer.invoke(IPC_CHANNELS.projectInvoke, method, params),
+  pathForFile: (file) =>
+    webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]),
 };
 contextBridge.exposeInMainWorld('mantegleProject', projectApi);
 

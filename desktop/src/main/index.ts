@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { IPC_CHANNELS, isProjectMethod, isRpcMethod } from '../shared/ipc';
 import type { MenuCommand, ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
+import { parseCleanupItems } from './project/cacheCleanup';
 import { ProjectError } from './project/format';
 import { sidecarMigrator } from './project/migrate';
 import { ProjectService } from './project/service';
@@ -79,12 +80,26 @@ async function runProject(
       const path = str(p['path']) ?? (await pickProjectPath('save'));
       return path === null ? null : service.saveAs(project, path);
     }
+    case 'cleanupCache':
+      return service.cleanupCache(parseCleanupItems(p['items']));
     case 'recent':
       return service.recent();
     case 'checkMedia':
       return service.checkMedia(project);
     case 'relink':
       return service.relink(project, String(p['id']), String(p['path']));
+    case 'pickMedia': {
+      const r = await dialog.showOpenDialog({
+        title: 'Import media',
+        properties: ['openFile', 'multiSelections'],
+      });
+      return r.canceled ? null : r.filePaths;
+    }
+    case 'importMedia': {
+      const raw: unknown = p['paths'];
+      const paths = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+      return service.importMedia(project, paths, p['mode'] === 'copy' ? 'copy' : 'link');
+    }
     case 'writeRecovery':
       return service.writeRecovery(project);
     case 'applyRecovery':

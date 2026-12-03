@@ -48,6 +48,8 @@ export interface ProjectState {
   undo(): void;
   redo(): void;
   relink(id: string, path: string): Promise<boolean>;
+  /** Re-checks which media files exist (also used by the Media Bin after imports and undo/redo). */
+  refreshMedia(): Promise<void>;
   /** Make the recovery snapshot the project (and save it). */
   acceptRecovery(): Promise<boolean>;
   /** Drop the recovery snapshot and keep the saved project. */
@@ -220,6 +222,7 @@ export function createProjectStore(deps: StoreDeps): StoreApi<ProjectState> {
         await refreshMedia();
         return true;
       },
+      refreshMedia,
       acceptRecovery: async () => {
         if (get().recovery === null) return false;
         cancelTimer();

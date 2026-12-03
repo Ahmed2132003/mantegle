@@ -67,6 +67,32 @@ def _job(p):
     return _eng().load_job(j)
 
 
+def _media_progress(srv, p, method):
+    """on_event hook for the slow media services: forwards engine progress as
+    {"event": "progress", "requestId": <request id>, "method": <name>, "pct": 0..100[, "progressId": <echo of params.progressId>]}.
+    Slow methods run on their own thread, so srv.local.rid is the id of the request being served."""
+    rid = getattr(srv.local, "rid", None)
+    pid = p.get("progressId")
+    pid = pid if isinstance(pid, str) and pid else None
+    last = [None]
+
+    def on_event(ev):
+        if not isinstance(ev, dict) or ev.get("type") != "progress":
+            return
+        pct = ev.get("pct")
+        if isinstance(pct, bool) or not isinstance(pct, (int, float)) or pct != pct:
+            return
+        pct = round(min(100.0, max(0.0, float(pct))), 1)
+        if pct == last[0]:
+            return
+        last[0] = pct
+        out = {"event": "progress", "requestId": rid, "method": method, "pct": pct}
+        if pid is not None:
+            out["progressId"] = pid
+        srv.emit(out)
+    return on_event
+
+
 class _Job:
     def __init__(self, jid, cfg, token):
         self.id, self.cfg, self.token, self.state = jid, cfg, token, "queued"
@@ -347,7 +373,8 @@ def _probe(srv, p):
 def _make_proxy(srv, p):
     from mt.engine import media
     h = p.get("height", 540)
-    return media.make_proxy(_need(p, "src", str), _int(h, "height"), cache_dir=srv.cache_dir(p))
+    return media.make_proxy(_need(p, "src", str), _int(h, "height"), cache_dir=srv.cache_dir(p),
+                            on_event=_media_progress(srv, p, "make_proxy"))
 
 
 @rpc_method("thumbnails", slow=True)
@@ -355,14 +382,15 @@ def _thumbnails(srv, p):
     from mt.engine import media
     h = p.get("height", 90)
     return media.thumbnails(_need(p, "src", str), _int(p.get("n"), "n"), cache_dir=srv.cache_dir(p),
-                            height=_int(h, "height"))
+                            height=_int(h, "height"), on_event=_media_progress(srv, p, "thumbnails"))
 
 
 @rpc_method("waveform", slow=True)
 def _waveform(srv, p):
     from mt.engine import media
     b = p.get("buckets", 800)
-    return media.waveform_peaks(_need(p, "src", str), _int(b, "buckets"), cache_dir=srv.cache_dir(p))
+    return media.waveform_peaks(_need(p, "src", str), _int(b, "buckets"), cache_dir=srv.cache_dir(p),
+                                on_event=_media_progress(srv, p, "waveform"))
 
 
 @rpc_method("export_timeline", slow=True)
