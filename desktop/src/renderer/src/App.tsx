@@ -17,6 +17,7 @@ import { isLivePreviewEnabled } from '../preview/previewSupport';
 import { createPlaybackClock } from '../preview/playbackClock';
 import { Timeline } from '../timeline/Timeline';
 import { isTimelineEnabled } from '../timeline/timelineItems';
+import { CaptionsPanel, isCaptionsEnabled } from '../captions/CaptionsPanel';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -46,6 +47,7 @@ export function App() {
   const { w, h } = useViewport();
   const [sizes, setSizes] = useState<Sizes>({ left: 260, right: 280, timeline: 200 });
   const [livePreview] = useState(isLivePreviewEnabled);
+  const [captionsOn] = useState(isCaptionsEnabled);
   // Set only when the timeline is enabled; the live preview then shares this clock with it.
   const [clock] = useState(() => (isTimelineEnabled() ? createPlaybackClock() : undefined));
 
@@ -118,6 +120,7 @@ export function App() {
         ) : (
           <TimelinePanel style={{ height: timeline }} />
         )}
+        {captionsOn && <CaptionsPanel style={{ height: 280 }} />}
       </div>
     </div>
   );
