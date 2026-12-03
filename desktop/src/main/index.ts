@@ -1,10 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join, resolve } from 'node:path';
 import { IPC_CHANNELS, isProjectMethod, isRpcMethod } from '../shared/ipc';
-import type { ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
+import type { MenuCommand, ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
 import { parseCleanupItems } from './project/cacheCleanup';
 import { ProjectError } from './project/format';
+import { sidecarMigrator } from './project/migrate';
 import { ProjectService } from './project/service';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
 
@@ -99,14 +100,37 @@ async function runProject(
       const paths = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
       return service.importMedia(project, paths, p['mode'] === 'copy' ? 'copy' : 'link');
     }
+    case 'writeRecovery':
+      return service.writeRecovery(project);
+    case 'applyRecovery':
+      return service.applyRecovery();
+    case 'discardRecovery':
+      return service.discardRecovery();
   }
 }
 
 // Project IPC lives on its own channel; it never touches the sidecar RPC handlers above.
+function sendMenuCommand(command: MenuCommand): void {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  if (win && !win.isDestroyed()) win.webContents.send(IPC_CHANNELS.menuCommand, command);
+}
+
+// Methods that change the recent list: the File > Open recent submenu is rebuilt after them.
+const RECENT_CHANGING: ReadonlySet<ProjectMethodName> = new Set(['create', 'open', 'saveAs']);
+
 function registerProjectIpc(): void {
   const service = new ProjectService({
     recentFile: join(app.getPath('userData'), 'recent-projects.json'),
+    // Opening an older .mtproj migrates its job through the sidecar (null while it is not ready).
+    migrateJob: sidecarMigrator(() => sidecar),
   });
+  const refreshMenu = (): void => {
+    void service.recent().then(
+      (recent) => installAppMenu({ send: sendMenuCommand, recent }),
+      () => undefined,
+    );
+  };
+  refreshMenu();
   ipcMain.handle(
     IPC_CHANNELS.projectInvoke,
     async (_e, method: unknown, params: unknown): Promise<RpcOutcome<unknown>> => {
@@ -120,7 +144,9 @@ function registerProjectIpc(): void {
       }
       try {
         const p = (params ?? {}) as Record<string, unknown>;
-        return { ok: true, result: await runProject(service, method, p) };
+        const result = await runProject(service, method, p);
+        if (RECENT_CHANGING.has(method) && result !== null) refreshMenu();
+        return { ok: true, result };
       } catch (err) {
         if (err instanceof ProjectError) return fail(err.code, err.message);
         return fail('INTERNAL', String(err));
@@ -196,8 +222,8 @@ function start(): void {
 }
 
 app.whenReady().then(() => {
+  installAppMenu({ send: sendMenuCommand });
   registerProjectIpc();
-  installAppMenu();
   startSidecar();
   start();
   app.on('activate', () => {

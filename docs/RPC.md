@@ -26,6 +26,7 @@ cancelled and awaited, exit code 0.
 | get_manifest | `template_id` | manifest dict |
 | get_schema | `template_id?` (int, `"job"`, `"saved_template"`) | `{template_id, schema}` |
 | validate | `job` (object or path) | `{valid, issues: [...]}` |
+| migrate_job | `job` (object) | `{job, from_version, to_version, migrated}` |
 | probe | `path`, `cache_dir?` | `{w,h,fps,fps_num,fps_den,duration,audio}` |
 | make_proxy | `src`, `height=540`, `cache_dir?`, `progressId?` | media service result |
 | thumbnails | `src`, `n`, `height=90`, `cache_dir?`, `progressId?` | media service result |
@@ -71,3 +72,11 @@ is the typed client (types live in `desktop/src/shared/ipc.ts`, one entry per me
   10 s of stable uptime); an intentional stop (EOF on stdin, kill after 2 s) never restarts.
 - stderr and manager messages go to a bounded log ring (500 entries). The renderer sees only `window.mantegle`
   (`rpc.invoke` over a fixed allowlist, `onEvent`, `onLog`, `getLogs`).
+
+## migrate_job (P14, additive: protocol_version stays 1)
+`migrate_job {job}` runs `mt.engine.schema.migrate` on a copy of the job object and answers
+`{job, from_version, to_version, migrated}` (`migrated` = the version changed). A job already at the current
+`schema_version` comes back as it is; a NEWER `schema_version` is never downgraded and comes back unchanged
+(`from_version == to_version`). A non-object `job` is `INVALID_ARGUMENT`.
+The desktop main process calls it when it opens an `.mtproj` whose job is older than the supported version. With the sidecar
+not running, the project opens unchanged with the warning `JOB_MIGRATION_PENDING:<version>`.

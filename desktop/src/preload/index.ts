@@ -1,7 +1,13 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { IpcRendererEvent } from 'electron';
-import { IPC_CHANNELS, matchesEventFilter } from '../shared/ipc';
-import type { MantegleApi, MantegleProjectApi, SidecarEvent, SidecarLogEntry } from '../shared/ipc';
+import { IPC_CHANNELS, isMenuCommand, matchesEventFilter } from '../shared/ipc';
+import type {
+  MantegleApi,
+  MantegleMenuApi,
+  MantegleProjectApi,
+  SidecarEvent,
+  SidecarLogEntry,
+} from '../shared/ipc';
 
 // Subscription helper: the IpcRendererEvent is never handed to the renderer.
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
@@ -35,3 +41,12 @@ const projectApi: MantegleProjectApi = {
     webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]),
 };
 contextBridge.exposeInMainWorld('mantegleProject', projectApi);
+
+// File-menu commands (main -> renderer). Only well-formed commands reach the renderer.
+const menuApi: MantegleMenuApi = {
+  onCommand: (listener) =>
+    subscribe<unknown>(IPC_CHANNELS.menuCommand, (value) => {
+      if (isMenuCommand(value)) listener(value);
+    }),
+};
+contextBridge.exposeInMainWorld('mantegleMenu', menuApi);

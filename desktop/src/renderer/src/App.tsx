@@ -10,7 +10,7 @@ import {
   TimelinePanel,
 } from './components/Panels';
 import { Splitter, clamp } from './components/Splitter';
-import { projectStore } from '../store';
+import { handleMenuCommand, projectStore } from '../store';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -47,7 +47,14 @@ export function App() {
       void projectStore.getState().flush();
     };
     window.addEventListener('beforeunload', onClose);
-    return () => window.removeEventListener('beforeunload', onClose);
+    // File menu (main process) -> project store.
+    const offMenu = window.mantegleMenu?.onCommand((cmd) => {
+      void handleMenuCommand(projectStore, cmd);
+    });
+    return () => {
+      window.removeEventListener('beforeunload', onClose);
+      offMenu?.();
+    };
   }, []);
 
   // Effective sizes are re-clamped on every render so a window resize never

@@ -7,6 +7,7 @@ export const IPC_CHANNELS = {
   sidecarLog: 'mantegle:sidecar:log',
   sidecarLogs: 'mantegle:sidecar:logs',
   projectInvoke: 'mantegle:project:invoke',
+  menuCommand: 'mantegle:menu:command',
 } as const;
 
 /** protocol_version this client speaks (docs/RPC.md). */
@@ -38,6 +39,10 @@ export interface RpcMethods {
     result: { template_id: number | string; schema: unknown };
   };
   validate: { params: { job: Job }; result: { valid: boolean; issues: unknown[] } };
+  migrate_job: {
+    params: { job: Obj };
+    result: { job: Obj; from_version: number; to_version: number; migrated: boolean };
+  };
   probe: {
     params: { path: string } & Cache;
     result: {
@@ -90,6 +95,7 @@ export const RPC_METHODS = [
   'get_manifest',
   'get_schema',
   'validate',
+  'migrate_job',
   'probe',
   'make_proxy',
   'thumbnails',
@@ -180,9 +186,16 @@ export interface OpenResult {
   media: MediaStatus[];
   warnings: string[];
   migrated: boolean;
+  /** Set when a snapshot newer than project.json exists; project.json stays untouched until it is applied. */
+  recovery?: RecoverySnapshot;
 }
 export interface SaveResult {
   folder: string;
+  project: ProjectData;
+}
+/** An autosave snapshot written after project.json (see ProjectService.writeRecovery). */
+export interface RecoverySnapshot {
+  savedAt: number;
   project: ProjectData;
 }
 export interface RecentProject {
@@ -240,6 +253,9 @@ export interface ProjectMethods {
   };
   /** Deletes the generated cache files of removed media from <project>/cache (never the media itself). */
   cleanupCache: { params: { items: CacheCleanupItem[] }; result: { removed: number } };
+  writeRecovery: { params: { project: ProjectData }; result: { savedAt: number } };
+  applyRecovery: { params: void; result: SaveResult };
+  discardRecovery: { params: void; result: { discarded: boolean } };
 }
 export type ProjectMethodName = keyof ProjectMethods;
 
@@ -254,6 +270,9 @@ export const PROJECT_METHODS = [
   'pickMedia',
   'importMedia',
   'cleanupCache',
+  'writeRecovery',
+  'applyRecovery',
+  'discardRecovery',
 ] as const satisfies readonly ProjectMethodName[];
 
 export function isProjectMethod(value: unknown): value is ProjectMethodName {
@@ -270,9 +289,33 @@ export interface MantegleProjectApi {
   pathForFile?(file: object): string;
 }
 
+/** File-menu commands: main (menu click) -> renderer, over IPC_CHANNELS.menuCommand. */
+export const MENU_COMMANDS = ['newProject', 'openProject', 'openRecent', 'save', 'saveAs'] as const;
+export type MenuCommandName = (typeof MENU_COMMANDS)[number];
+export interface MenuCommand {
+  command: MenuCommandName;
+  /** Only for openRecent. Open / Save As / New open their dialogs in the main process. */
+  path?: string;
+}
+export function isMenuCommand(value: unknown): value is MenuCommand {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as { command?: unknown; path?: unknown };
+  return (
+    typeof v.command === 'string' &&
+    (MENU_COMMANDS as readonly string[]).includes(v.command) &&
+    (v.path === undefined || typeof v.path === 'string')
+  );
+}
+
+/** Exposed by the preload script as `window.mantegleMenu`. */
+export interface MantegleMenuApi {
+  onCommand(listener: (command: MenuCommand) => void): () => void;
+}
+
 declare global {
   interface Window {
     mantegle?: MantegleApi;
     mantegleProject?: MantegleProjectApi;
+    mantegleMenu?: MantegleMenuApi;
   }
 }
