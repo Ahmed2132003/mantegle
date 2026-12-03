@@ -15,7 +15,7 @@ desktop/
   src/main/               Electron main process (window + lifecycle)
   src/preload/            preload script (contextBridge, isolated)
   src/renderer/           React renderer (index.html, src/main.tsx, tests)
-  src/engine-ts/          placeholder for the TypeScript engine boundary
+  src/engine-ts/          TypeScript engine boundary (animation port: anim.ts)
   out/                    build output (ignored by git)
 ```
 
@@ -38,3 +38,17 @@ npm run dev
 ```
 For a production build: `npm run build`, then `npx electron .` loads `out/renderer/index.html`.
 If the dev renderer URL cannot be loaded, an error dialog is shown and the app quits.
+
+## Animation preview parity
+`src/engine-ts/anim.ts` ports `mt.anim.anim_state`, its easing helpers and `Item.progress`.
+Python is the reference; the tolerance is 1e-6.
+
+Supported presets: `fade`, `slide_up`, `slide_down`, `slide_left`, `slide_right`, `zoom_in`,
+`pop`, `spin_in`, `reveal`, `drop`, `none` (or missing), `t4_pop`, `tile_up`, `card_r`, `card_l`.
+
+Unsupported presets: `animState` returns the still state (same as Python) and `previewSource`
+returns `engine-still`, so the preview must use a still rendered by the Python engine.
+
+`npm test` runs `tools/mt_export_anim_vectors.py` itself, so it needs `python` (or `python3`) with
+the engine's requirements installed. No vector file is committed. To inspect the vectors, run
+`python tools/mt_export_anim_vectors.py --out <file>` from the repository root.
