@@ -529,9 +529,9 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
       rename: (id, name) => {
         const ps = deps.project.getState();
         if (!ps.history?.present.media.some((e) => e.id === id)) return false;
-        // eslint-disable-next-line no-control-regex
-        const clean = name
-          .replace(/[\u0000-\u001f]/g, '')
+        const clean = Array.from(name)
+          .filter((ch) => ch.charCodeAt(0) > 0x1f)
+          .join('')
           .trim()
           .slice(0, 255);
         ps.edit(
