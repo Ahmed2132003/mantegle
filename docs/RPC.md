@@ -39,6 +39,8 @@ cancelled and awaited, exit code 0.
 | get_saved_template | `path` | `{template, manifest, issues}` |
 | save_template | `name`, `template`, `overwrite?` | `{path, status, issues}` |
 | list_fonts | - | `{fonts: [{name, file, path}]}` |
+| list_presets | - | `{presets: [...], encoders, default_encoder}` (P21) |
+| probe_encoders | `refresh?` | `{ffmpeg, platform, encoders: [...], usable, best, error}` (P21) |
 
 `cache_dir` defaults to a temp folder created once per server and removed at shutdown. `render_still` without `cache_dir` is
 uncached (old behaviour). `job` is a job object or a path to a `*_job.json`.
@@ -97,3 +99,20 @@ is the typed client (types live in `desktop/src/shared/ipc.ts`, one entry per me
 (`from_version == to_version`). A non-object `job` is `INVALID_ARGUMENT`.
 The desktop main process calls it when it opens an `.mtproj` whose job is older than the supported version. With the sidecar
 not running, the project opens unchanged with the warning `JOB_MIGRATION_PENDING:<version>`.
+
+## Export presets and hardware encoders (P21, additive: protocol_version stays 1)
+- `list_presets` -> `{presets: [{name, width, height, fps, codec, bitrate, crf, audio_codec, audio_bitrate, audio_rate}], encoders, default_encoder: "cpu"}`.
+  Names: `tiktok_reels_1080x1920`, `youtube_1080p`, `youtube_4k`, `shorts`, `custom` (legacy-equivalent defaults).
+- `probe_encoders {refresh?}` (slow) -> `{ffmpeg, platform, encoders: [{name, advertised, usable, reason}], usable, best, error}`.
+  `advertised` = listed by `ffmpeg -encoders`; `usable` = a real one-frame test encode succeeded. Candidates: `h264_nvenc`,
+  `h264_qsv`, `h264_amf` (Windows/Linux), `h264_videotoolbox` (macOS). The result is cached per process; `refresh: true` re-probes.
+  A missing ffmpeg or a failing `-encoders` gives `ffmpeg: false` / `error` and an empty `usable`, never an exception.
+- `render` accepts optional `preset` (name above), `encoder`, `best_quality` (bool) and `export` (object overriding
+  width, height, fps, codec, bitrate, crf, audio_codec, audio_bitrate, audio_rate; unset keys keep the preset / `custom` default).
+  The same keys exist in a job as `export_preset`, `encoder`, `best_quality`, `export`. With none of them the ffmpeg command is unchanged.
+- `encoder`: omitted or `cpu` = libx264; `auto`/`hardware` = first usable hardware encoder; or one of the four names. If the
+  chosen hardware encoder is not usable, or fails while rendering, the render continues on libx264 (the reason is kept in the
+  resolved `fallback`). Any other value = `EXPORT_UNSUPPORTED_ENCODER`; unknown preset = `EXPORT_UNKNOWN_PRESET`; bad
+  `export` values = `EXPORT_INVALID_CONFIG`.
+- CPU encoding keeps `-preset veryfast` (`ultrafast` for previews); `best_quality: true` uses `-preset slow`. A preset whose size
+  differs from the canvas letterboxes the finished frame (no stretching); a preset fps is applied with the `fps` filter.
