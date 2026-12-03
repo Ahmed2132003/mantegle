@@ -52,3 +52,11 @@ returns `engine-still`, so the preview must use a still rendered by the Python e
 `npm test` runs `tools/mt_export_anim_vectors.py` itself, so it needs `python` (or `python3`) with
 the engine's requirements installed. No vector file is committed. To inspect the vectors, run
 `python tools/mt_export_anim_vectors.py --out <file>` from the repository root.
+
+## Preview compositor
+`src/renderer/preview/compositor.ts` draws one frame of an `export_timeline` result in the order of
+`mt.render.render_still`: background, video frame (or grey placeholder), foreground, items.
+`parity.test.ts` compares it with the goldens in `test-fixtures/p18a/`; its tolerance constants are
+at the top of the file. Regenerate the fixture from the repository root with
+`python tools/mt_make_p18a_fixture.py` (needs `arabic-reshaper` and `python-bidi`), and only when
+engine output changes on purpose.

@@ -1,10 +1,74 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
-import fixture from '../../../test-fixtures/p18a-timeline.json';
 import { SpriteCache, createCanvas2DBackend, preloadTimeline, renderFrame } from './compositor';
-import type { Canvas2DLike, DrawParams, RenderBackend, RenderOptions, Timeline } from './compositor';
+import type {
+  Canvas2DLike,
+  DrawParams,
+  RenderBackend,
+  RenderOptions,
+  Timeline,
+} from './compositor';
 
-const base = fixture as unknown as Timeline;
+const base: Timeline = {
+  version: 'mt-engine-p10.1',
+  canvas: { w: 100, h: 200 },
+  duration: 5,
+  video_box: { x: 0, y: 0, w: 100, h: 200 },
+  background: { type: 'color', value: '#000000' },
+  background_png: 'bg.png',
+  foreground_png: 'fg.png',
+  items: [
+    {
+      id: 'it000',
+      sprite_png: 'a.png',
+      start: 0,
+      end: 6,
+      cx: 30,
+      cy: 40,
+      anim: 'none',
+      anim_dur: 0.6,
+      out: false,
+      opacity: 0.5,
+      rtl: false,
+      w: 20,
+      h: 10,
+    },
+    {
+      id: 'it001',
+      sprite_png: 'b.png',
+      start: 1,
+      end: 3,
+      cx: 50,
+      cy: 100,
+      anim: 'slide_up',
+      anim_dur: 0.5,
+      out: true,
+      opacity: 1,
+      rtl: false,
+      w: 40,
+      h: 20,
+    },
+  ],
+  caption_groups: [
+    {
+      stream: 0,
+      ref: 'box',
+      mode: 'words',
+      groups: [
+        {
+          start: 1,
+          end: 2,
+          words: [
+            ['hello', false],
+            ['world', true],
+          ],
+          text: 'hello world',
+        },
+      ],
+    },
+  ],
+  cache_dir: '.',
+};
 const clone = (): Timeline => structuredClone(base);
 
 async function frame(timeline: Timeline, t: number, extra: Partial<RenderOptions<string>> = {}) {
@@ -14,6 +78,7 @@ async function frame(timeline: Timeline, t: number, extra: Partial<RenderOptions
   const params: Record<string, DrawParams> = {};
   const ctx: RenderBackend<string> = {
     clear: (w, h) => log.push(`clear ${w}x${h}`),
+    fill: (r, color) => log.push(`fill ${r.x} ${r.y} ${r.w} ${r.h} ${color}`),
     draw: (tex, p) => {
       log.push(tex);
       params[tex] = p;
@@ -27,7 +92,7 @@ async function frame(timeline: Timeline, t: number, extra: Partial<RenderOptions
   return { log, params, result };
 }
 
-const FULL = ['clear 100x200', 'bg.png', 'a.png', 'b.png', 'fg.png', 'caption hello world'];
+const FULL = ['clear 100x200', 'bg.png', 'fg.png', 'a.png', 'b.png', 'caption hello world'];
 
 test('draws_background_items_foreground_captions_in_order', async () => {
   const { log, result } = await frame(base, 1.25);
@@ -38,20 +103,43 @@ test('draws_background_items_foreground_captions_in_order', async () => {
 test('applies_animation_offsets_and_opacity', async () => {
   const { params } = await frame(base, 1.25);
   expect(params['a.png']?.alpha).toBeCloseTo(0.5);
+  expect(params['a.png']?.dest).toEqual({ x: 20, y: 35, w: 20, h: 10 });
   expect(params['b.png']?.alpha).toBeCloseTo(0.875);
-  expect(params['b.png']?.cx).toBeCloseTo(50);
-  expect(params['b.png']?.cy).toBeCloseTo(102.5);
+  expect(params['b.png']?.dest).toEqual({ x: 30, y: 92, w: 40, h: 20 });
 });
 
-test('applies_scale_rotation_and_reveal', async () => {
+test('applies_integer_scale_rotation_and_rtl_reveal', async () => {
   const tl = clone();
   Object.assign(tl.items[0]!, { anim: 'spin_in', start: 1, anim_dur: 0.5 });
   Object.assign(tl.items[1]!, { anim: 'reveal', rtl: true });
   const { params } = await frame(tl, 1.25);
-  expect(params['a.png']?.scale).toBeCloseTo(0.875);
+  expect(params['a.png']?.alpha).toBeCloseTo(0.4375);
   expect(params['a.png']?.rotation).toBeCloseTo(33.75);
-  expect(params['b.png']?.reveal).toBeCloseTo(0.875);
-  expect(params['b.png']?.revealFromRight).toBe(true);
+  expect(params['a.png']?.dest).toEqual({ x: 21, y: 36, w: 17, h: 8 });
+  expect(params['b.png']?.src).toEqual({ x: 5, y: 0, w: 35, h: 20 });
+  expect(params['b.png']?.dest).toEqual({ x: 35, y: 90, w: 35, h: 20 });
+});
+
+test('video_layer_sits_between_background_and_foreground', async () => {
+  const box = { x: 10, y: 20, w: 80, h: 100, mode: 'fit' };
+  const placeholder = await frame(base, 1.25, { video: { box } });
+  expect(placeholder.log.slice(0, 4)).toEqual([
+    'clear 100x200',
+    'bg.png',
+    'fill 10 20 80 100 rgb(128, 128, 128)',
+    'fg.png',
+  ]);
+  const size = { w: 40, h: 20 };
+  const fit = await frame(base, 1.25, { video: { box, texture: 'v', size } });
+  expect(fit.log.slice(1, 4)).toEqual(['bg.png', 'v', 'fg.png']);
+  expect(fit.params['v']?.dest).toEqual({ x: 10, y: 50, w: 80, h: 40 });
+  const fill = await frame(base, 1.25, {
+    video: { box: { ...box, mode: 'fill' }, texture: 'v', size },
+  });
+  expect(fill.params['v']?.src).toEqual({ x: 12, y: 0, w: 16, h: 20 });
+  expect(fill.params['v']?.dest).toEqual({ x: 10, y: 20, w: 80, h: 100 });
+  const hidden = await frame(base, 1.25, { video: { box }, layers: { video: false } });
+  expect(hidden.log).toEqual(FULL);
 });
 
 test('each_layer_toggle_hides_only_its_layer', async () => {
@@ -105,6 +193,7 @@ test('missing_and_undrawable_textures_do_not_stop_the_frame', async () => {
   const drawn: string[] = [];
   const ctx: RenderBackend<string> = {
     clear: () => undefined,
+    fill: () => undefined,
     draw: (tex) => {
       if (tex === 'b.png') throw new Error('invalid texture');
       drawn.push(tex);
@@ -138,7 +227,7 @@ test('sprite_cache_loads_once_and_disposes', async () => {
   expect(disposed).toEqual(['x', 'y']);
 });
 
-test('canvas_2d_backend_transforms_clips_and_restores', () => {
+test('canvas_2d_backend_draws_rotated_source_rects_and_fills', () => {
   const calls: string[] = [];
   const rec =
     (name: string) =>
@@ -147,38 +236,35 @@ test('canvas_2d_backend_transforms_clips_and_restores', () => {
     };
   const c: Canvas2DLike<string> = {
     globalAlpha: 1,
+    fillStyle: '',
+    imageSmoothingEnabled: false,
+    imageSmoothingQuality: 'low',
     save: rec('save'),
     restore: rec('restore'),
     clearRect: rec('clearRect'),
+    fillRect: rec('fillRect'),
     translate: rec('translate'),
     rotate: rec('rotate'),
-    scale: rec('scale'),
-    beginPath: rec('beginPath'),
-    rect: rec('rect'),
-    clip: rec('clip'),
     drawImage: rec('drawImage'),
   };
-  createCanvas2DBackend(c).draw('s', {
-    cx: 10,
-    cy: 20,
-    w: 8,
-    h: 4,
+  const backend = createCanvas2DBackend(c);
+  backend.draw('s', {
+    src: { x: 5, y: 0, w: 35, h: 20 },
+    dest: { x: 35, y: 90, w: 35, h: 20 },
     alpha: 0.5,
-    scale: 2,
-    rotation: 0,
-    reveal: 0.25,
-    revealFromRight: true,
+    rotation: 90,
   });
+  backend.fill({ x: 1, y: 2, w: 3, h: 4 }, 'red');
   expect(c.globalAlpha).toBe(0.5);
+  expect(c.imageSmoothingEnabled).toBe(true);
   expect(calls).toEqual([
     'save',
-    'translate 10 20',
-    'rotate 0',
-    'scale 2 2',
-    'beginPath',
-    'rect 2 -2 2 4',
-    'clip',
-    'drawImage s -4 -2 8 4',
+    'translate 52.5 100',
+    `rotate ${(-90 * Math.PI) / 180}`,
+    'drawImage s 5 0 35 20 -17.5 -10 35 20',
+    'restore',
+    'save',
+    'fillRect 1 2 3 4',
     'restore',
   ]);
 });
