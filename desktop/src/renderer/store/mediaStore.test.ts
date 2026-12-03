@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
+import { createMediaStore } from './mediaStore';
 import { PROBE, deferred, entry, setup } from './mediaTestkit';
 
 const fail = (code: string, message: string) => ({ ok: false, error: { code, message } });
@@ -78,10 +79,15 @@ test('asset_failure_keeps_the_item_ready_and_reports_progress', async () => {
     waveform: () => fail('MEDIA_FFMPEG_FAILED', 'no audio'),
   });
   await open();
-  await vi.waitFor(() => expect(media.getState().items['a']?.tasks.thumbnails.status).toBe('running'));
+  await vi.waitFor(() =>
+    expect(media.getState().items['a']?.tasks.thumbnails.status).toBe('running'),
+  );
   media.getState().setProgress('a', 'thumbnails', 0.4);
   expect(media.getState().items['a']?.tasks.thumbnails.progress).toBe(0.4);
-  gate.resolve({ ok: true, result: { path: '/p.mtproj/cache/t.jpg', n: 8, thumb_w: 160, thumb_h: 90, width: 1280 } });
+  gate.resolve({
+    ok: true,
+    result: { path: '/p.mtproj/cache/t.jpg', n: 8, thumb_w: 160, thumb_h: 90, width: 1280 },
+  });
   await media.getState().idle();
   const it = media.getState().items['a'];
   expect(it?.state).toBe('ready');
@@ -140,7 +146,9 @@ test('copy_and_link_modes_are_passed_through_and_paths_stay_project_relative_for
   await media.getState().importFiles(['/x/c.mp4']);
   const modes = projectCalls.filter((c) => c.method === 'importMedia').map((c) => c.params['mode']);
   expect(modes).toEqual(['link', 'copy']);
-  const byId = Object.fromEntries((project.getState().history?.present.media ?? []).map((e) => [e.id, e]));
+  const byId = Object.fromEntries(
+    (project.getState().history?.present.media ?? []).map((e) => [e.id, e]),
+  );
   expect(byId['m_l.mp4']?.path).toBe('');
   expect(byId['m_c.mp4']?.path).toBe('media/m_c.mp4');
   cleanup();
@@ -171,5 +179,133 @@ test('remove_drops_the_entry_and_a_late_result_does_not_bring_it_back', async ()
   expect(media.getState().items['a']).toBeUndefined();
   project.getState().undo();
   expect(project.getState().history?.present.media).toHaveLength(1);
+  cleanup();
+});
+
+const THUMBS = { path: '/p.mtproj/cache/t.jpg', n: 8, thumb_w: 160, thumb_h: 90, width: 1280 };
+const lastProgressId = (
+  calls: Array<{ method: string; params: Record<string, unknown> }>,
+  method: string,
+): string => {
+  const mine = calls.filter((c) => c.method === method);
+  return String(mine[mine.length - 1]?.params['progressId']);
+};
+
+test('progress_events_move_the_percentage_of_the_running_asset_until_it_completes', async () => {
+  const gate = deferred<unknown>();
+  const { media, rpcCalls, emit, open, cleanup } = setup([entry('a')], {
+    thumbnails: () => gate.promise,
+  });
+  await open();
+  await vi.waitFor(() =>
+    expect(media.getState().items['a']?.tasks.thumbnails.status).toBe('running'),
+  );
+  const pid = lastProgressId(rpcCalls, 'thumbnails');
+  expect(pid).toMatch(/^pg\d+$/);
+  emit({ event: 'progress', requestId: 7, method: 'thumbnails', pct: 40, progressId: pid });
+  expect(media.getState().items['a']?.tasks.thumbnails.progress).toBe(0.4);
+  emit({ event: 'progress', requestId: 7, method: 'thumbnails', pct: 85, progressId: pid });
+  expect(media.getState().items['a']?.tasks.thumbnails.progress).toBe(0.85);
+  gate.resolve({ ok: true, result: THUMBS });
+  await media.getState().idle();
+  expect(media.getState().items['a']?.tasks.thumbnails).toMatchObject({
+    status: 'done',
+    progress: 1,
+  });
+  emit({ event: 'progress', requestId: 7, method: 'thumbnails', pct: 10, progressId: pid });
+  expect(media.getState().items['a']?.tasks.thumbnails.progress).toBe(1);
+  cleanup();
+});
+
+test('progress_events_of_other_items_unknown_ids_and_other_event_kinds_are_ignored', async () => {
+  const gate = deferred<unknown>();
+  const { media, rpcCalls, emit, open, cleanup } = setup([entry('a'), entry('b')], {
+    thumbnails: () => gate.promise,
+  });
+  await open();
+  await vi.waitFor(() =>
+    expect(
+      Object.values(media.getState().items).some((i) => i.tasks.thumbnails.status === 'running'),
+    ).toBe(true),
+  );
+  const items = Object.values(media.getState().items);
+  const running = items.find((i) => i.tasks.thumbnails.status === 'running');
+  const other = items.find((i) => i !== running);
+  const pid = lastProgressId(rpcCalls, 'thumbnails');
+  emit({ event: 'progress', pct: 90, progressId: 'pg999' });
+  emit({ event: 'progress', pct: 90 });
+  emit({ event: 'progress', pct: 90, progressId: 42 });
+  emit({ event: 'log', pct: 90, progressId: pid });
+  expect(media.getState().items[running?.id ?? '']?.tasks.thumbnails.progress).toBe(0);
+  emit({ event: 'progress', pct: 30, progressId: pid });
+  expect(media.getState().items[running?.id ?? '']?.tasks.thumbnails.progress).toBe(0.3);
+  expect(media.getState().items[other?.id ?? '']?.tasks.thumbnails).toMatchObject({
+    status: 'idle',
+    progress: null,
+  });
+  gate.resolve({ ok: true, result: THUMBS });
+  await media.getState().idle();
+  cleanup();
+});
+
+test('progress_events_of_an_older_generation_are_ignored_after_a_retry', async () => {
+  const gate = deferred<unknown>();
+  const { media, rpcCalls, emit, open, cleanup } = setup([entry('a')], {
+    thumbnails: () => gate.promise,
+  });
+  await open();
+  await vi.waitFor(() =>
+    expect(media.getState().items['a']?.tasks.thumbnails.status).toBe('running'),
+  );
+  const oldPid = lastProgressId(rpcCalls, 'thumbnails');
+  const oldGen = media.getState().items['a']?.gen;
+  void media.getState().retry('a');
+  expect(media.getState().items['a']?.gen).not.toBe(oldGen);
+  emit({ event: 'progress', pct: 70, progressId: oldPid });
+  expect(media.getState().items['a']?.tasks.thumbnails.progress).toBeNull();
+  gate.resolve({ ok: true, result: THUMBS });
+  await media.getState().idle();
+  expect(media.getState().items['a']).toMatchObject({ state: 'ready' });
+  expect(media.getState().items['a']?.tasks.thumbnails.status).toBe('done');
+  cleanup();
+});
+
+test('a_store_without_onEvent_works_and_disposes_cleanly', () => {
+  const kit = setup();
+  const bare = createMediaStore({
+    project: kit.project,
+    rpc: () => undefined,
+    api: () => undefined,
+  });
+  expect(() => bare.getState().dispose()).not.toThrow();
+  kit.cleanup();
+});
+
+test('removing_media_deletes_its_cache_when_the_removal_is_saved', async () => {
+  const { media, project, projectCalls, open, cleanup } = setup();
+  await open();
+  await media.getState().idle();
+  media.getState().remove('a');
+  await media.getState().idle();
+  expect(projectCalls.filter((c) => c.method === 'cleanupCache')).toHaveLength(0);
+  await project.getState().flush();
+  await media.getState().idle();
+  const calls = projectCalls.filter((c) => c.method === 'cleanupCache');
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.params['items']).toEqual([
+    { source: '/m/a.mp4', files: ['/p.mtproj/cache/thumbs_x.jpg', '/p.mtproj/cache/proxy_x.mp4'] },
+  ]);
+  cleanup();
+});
+
+test('an_undone_removal_never_deletes_the_cache', async () => {
+  const { media, project, projectCalls, open, cleanup } = setup();
+  await open();
+  await media.getState().idle();
+  media.getState().remove('a');
+  project.getState().undo();
+  await project.getState().flush();
+  await media.getState().idle();
+  expect(projectCalls.filter((c) => c.method === 'cleanupCache')).toHaveLength(0);
   cleanup();
 });

@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { IPC_CHANNELS, isProjectMethod, isRpcMethod } from '../shared/ipc';
 import type { ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
+import { parseCleanupItems } from './project/cacheCleanup';
 import { ProjectError } from './project/format';
 import { ProjectService } from './project/service';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
@@ -60,7 +61,8 @@ async function runProject(
   method: ProjectMethodName,
   p: Record<string, unknown>,
 ): Promise<unknown> {
-  const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+  const str = (v: unknown): string | undefined =>
+    typeof v === 'string' && v !== '' ? v : undefined;
   const project = p['project'] as ProjectData;
   switch (method) {
     case 'create': {
@@ -77,6 +79,8 @@ async function runProject(
       const path = str(p['path']) ?? (await pickProjectPath('save'));
       return path === null ? null : service.saveAs(project, path);
     }
+    case 'cleanupCache':
+      return service.cleanupCache(parseCleanupItems(p['items']));
     case 'recent':
       return service.recent();
     case 'checkMedia':
@@ -92,9 +96,7 @@ async function runProject(
     }
     case 'importMedia': {
       const raw: unknown = p['paths'];
-      const paths = Array.isArray(raw)
-        ? raw.filter((x): x is string => typeof x === 'string')
-        : [];
+      const paths = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
       return service.importMedia(project, paths, p['mode'] === 'copy' ? 'copy' : 'link');
     }
   }
@@ -108,7 +110,8 @@ function registerProjectIpc(): void {
   ipcMain.handle(
     IPC_CHANNELS.projectInvoke,
     async (_e, method: unknown, params: unknown): Promise<RpcOutcome<unknown>> => {
-      if (!isProjectMethod(method)) return fail('METHOD_NOT_FOUND', 'project method is not allowed');
+      if (!isProjectMethod(method))
+        return fail('METHOD_NOT_FOUND', 'project method is not allowed');
       if (
         params !== undefined &&
         (typeof params !== 'object' || params === null || Array.isArray(params))

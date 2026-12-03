@@ -20,6 +20,7 @@ export const mediaStore = createMediaStore({
   project: projectStore,
   rpc: () => window.mantegle?.rpc,
   api: () => window.mantegleProject,
+  events: () => window.mantegle?.onEvent,
 });
 
 export function useMediaStore<T>(selector: (s: MediaBinState) => T): T {

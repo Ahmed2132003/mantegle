@@ -1,12 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { IpcRendererEvent } from 'electron';
 import { IPC_CHANNELS, matchesEventFilter } from '../shared/ipc';
-import type {
-  MantegleApi,
-  MantegleProjectApi,
-  SidecarEvent,
-  SidecarLogEntry,
-} from '../shared/ipc';
+import type { MantegleApi, MantegleProjectApi, SidecarEvent, SidecarLogEntry } from '../shared/ipc';
 
 // Subscription helper: the IpcRendererEvent is never handed to the renderer.
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {

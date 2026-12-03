@@ -23,7 +23,11 @@ test('link_mode_references_the_original_with_a_posix_relative_path_and_leaves_it
   await writeFile(src, 'AAA');
   const r = await importMediaFiles(emptyProject(), folder, [src], 'link');
   expect(r.imported).toEqual([mediaIdFor(src)]);
-  expect(r.project.media[0]).toEqual({ id: mediaIdFor(src), path: '../src/a.mp4', originalPath: src });
+  expect(r.project.media[0]).toEqual({
+    id: mediaIdFor(src),
+    path: '../src/a.mp4',
+    originalPath: src,
+  });
   expect(await readFile(src, 'utf8')).toBe('AAA');
 });
 
@@ -43,7 +47,12 @@ test('duplicates_missing_files_and_directories_are_reported_not_thrown', async (
   const a = join(root, 'src', 'a.mp4');
   await writeFile(a, 'one');
   const first = await importMediaFiles(emptyProject(), folder, [a], 'link');
-  const r = await importMediaFiles(first.project, folder, [a, join(root, 'nope.mp4'), join(root, 'src')], 'link');
+  const r = await importMediaFiles(
+    first.project,
+    folder,
+    [a, join(root, 'nope.mp4'), join(root, 'src')],
+    'link',
+  );
   expect(r.imported).toEqual([]);
   expect(r.skipped.map((s) => s.code)).toEqual(['DUPLICATE', 'NOT_FOUND', 'NOT_A_FILE']);
   expect(r.skipped[0]?.id).toBe(mediaIdFor(a));

@@ -50,9 +50,19 @@ export interface RpcMethods {
       audio: unknown;
     };
   };
-  make_proxy: { params: { src: string; height?: number } & Cache; result: Obj };
-  thumbnails: { params: { src: string; n: number; height?: number } & Cache; result: Obj };
-  waveform: { params: { src: string; buckets?: number } & Cache; result: Obj };
+  /** `progressId` (optional) is echoed in the {event:'progress'} events of the call (docs/RPC.md). */
+  make_proxy: {
+    params: { src: string; height?: number; progressId?: string } & Cache;
+    result: Obj;
+  };
+  thumbnails: {
+    params: { src: string; n: number; height?: number; progressId?: string } & Cache;
+    result: Obj;
+  };
+  waveform: {
+    params: { src: string; buckets?: number; progressId?: string } & Cache;
+    result: Obj;
+  };
   export_timeline: { params: { job: Job } & Cache; result: Obj };
   render_still: {
     params: { job: Job; t: number; out_path: string } & Cache;
@@ -198,6 +208,12 @@ export interface ImportResult {
   skipped: ImportSkip[];
 }
 
+/** Generated cache of one removed media item: its source file and the asset files the renderer knows (main/project/cacheCleanup.ts). */
+export interface CacheCleanupItem {
+  source: string;
+  files: string[];
+}
+
 export function emptyProject(): ProjectData {
   return {
     version: PROJECT_FORMAT_VERSION,
@@ -222,6 +238,8 @@ export interface ProjectMethods {
     params: { project: ProjectData; paths: string[]; mode: ImportMode };
     result: ImportResult;
   };
+  /** Deletes the generated cache files of removed media from <project>/cache (never the media itself). */
+  cleanupCache: { params: { items: CacheCleanupItem[] }; result: { removed: number } };
 }
 export type ProjectMethodName = keyof ProjectMethods;
 
@@ -235,6 +253,7 @@ export const PROJECT_METHODS = [
   'relink',
   'pickMedia',
   'importMedia',
+  'cleanupCache',
 ] as const satisfies readonly ProjectMethodName[];
 
 export function isProjectMethod(value: unknown): value is ProjectMethodName {

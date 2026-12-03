@@ -42,7 +42,9 @@ export function buildMediaDragPayload(item: DragItemLike, name: string): MediaDr
 }
 
 interface DataTransferLike {
-  types?: readonly string[] | { contains?(t: string): boolean; length: number; [i: number]: string };
+  types?:
+    | readonly string[]
+    | { contains?(t: string): boolean; length: number; [i: number]: string };
   setData(format: string, data: string): void;
   getData(format: string): string;
   effectAllowed?: string;
@@ -54,7 +56,9 @@ export function writeMediaDragPayload(dt: DataTransferLike, payload: MediaDragPa
   dt.effectAllowed = 'copyLink';
 }
 
-export function readMediaDragPayload(dt: Pick<DataTransferLike, 'getData'>): MediaDragPayload | null {
+export function readMediaDragPayload(
+  dt: Pick<DataTransferLike, 'getData'>,
+): MediaDragPayload | null {
   try {
     const raw: unknown = JSON.parse(dt.getData(MEDIA_DRAG_MIME));
     if (typeof raw !== 'object' || raw === null) return null;

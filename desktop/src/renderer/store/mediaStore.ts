@@ -5,6 +5,7 @@
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
 import type {
+  CacheCleanupItem,
   ImportMode,
   ImportResult,
   ImportSkip,
@@ -16,6 +17,7 @@ import type {
   RpcMethodName,
   RpcMethods,
   RpcOutcome,
+  SidecarEvent,
 } from '../../shared/ipc';
 import type { ProjectState } from './projectStore';
 
@@ -73,6 +75,8 @@ export interface MediaDeps {
   project: StoreApi<ProjectState>;
   rpc: () => MantegleApi['rpc'] | undefined;
   api: () => MantegleProjectApi | undefined;
+  /** window.mantegle.onEvent for sidecar progress events; absent or undefined = progress stays unknown (no-op). */
+  events?: () => MantegleApi['onEvent'] | undefined;
 }
 
 export interface MediaBinState {
@@ -129,7 +133,9 @@ export function mediaNames(project: ProjectData | null): Record<string, string> 
 }
 export function displayName(project: ProjectData | null, entry: MediaEntry): string {
   const n = mediaNames(project)[entry.id];
-  return typeof n === 'string' && n !== '' ? n : baseName(entry.path !== '' ? entry.path : entry.originalPath);
+  return typeof n === 'string' && n !== ''
+    ? n
+    : baseName(entry.path !== '' ? entry.path : entry.originalPath);
 }
 
 const idleTask = (): AssetTask => ({ status: 'idle', progress: null, error: null });
@@ -156,6 +162,13 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
   let assetChain: Promise<unknown> = Promise.resolve();
   let importChain: Promise<unknown> = Promise.resolve();
   const running = new Set<Promise<unknown>>();
+  /** Latest probe/asset run per item id, so a cache cleanup can wait for a removed item's running call. */
+  const inflight = new Map<string, Promise<unknown>>();
+  /** Removed items whose generated cache is deleted once that removal has been saved (see flushCleanup). */
+  const pending = new Map<string, CacheCleanupItem>();
+  /** progressId -> the item asset call it belongs to; an entry lives only while that call is in flight. */
+  const routes = new Map<string, { id: string; gen: number; kind: AssetKind }>();
+  let progressCounter = 0;
 
   return createStore<MediaBinState>()((set, get) => {
     const track = <T>(p: Promise<T>): Promise<T> => {
@@ -196,11 +209,16 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
       id: string,
       gen: number,
       kind: AssetKind,
-      fetch: () => Promise<RpcOutcome<Obj>>,
+      fetch: (progressId: string) => Promise<RpcOutcome<Obj>>,
       pick: (r: Obj) => Partial<MediaAssets>,
     ): Promise<void> => {
       patch(id, gen, (it) => withTask(it, kind, { status: 'running', progress: 0, error: null }));
-      const out = await fetch();
+      // The sidecar echoes this id in its progress events (docs/RPC.md), which is how events find their item.
+      const progressId = `pg${++progressCounter}`;
+      routes.set(progressId, { id, gen, kind });
+      const out = await fetch(progressId).finally(() => {
+        routes.delete(progressId);
+      });
       patch(id, gen, (it) =>
         out.ok
           ? {
@@ -239,7 +257,14 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
             id,
             gen,
             'thumbnails',
-            () => call('thumbnails', { src: source, n: THUMB_COUNT, height: THUMB_HEIGHT, cache_dir: cache }),
+            (progressId) =>
+              call('thumbnails', {
+                src: source,
+                n: THUMB_COUNT,
+                height: THUMB_HEIGHT,
+                cache_dir: cache,
+                progressId,
+              }),
             (t) => ({
               thumbnails: {
                 path: str(t['path']),
@@ -258,10 +283,18 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
             id,
             gen,
             'waveform',
-            () => call('waveform', { src: source, buckets: WAVE_BUCKETS, cache_dir: cache }),
+            (progressId) =>
+              call('waveform', {
+                src: source,
+                buckets: WAVE_BUCKETS,
+                cache_dir: cache,
+                progressId,
+              }),
             (w) => ({
               waveform: {
-                peaks: Array.isArray(w['peaks']) ? w['peaks'].filter((v): v is number => typeof v === 'number') : [],
+                peaks: Array.isArray(w['peaks'])
+                  ? w['peaks'].filter((v): v is number => typeof v === 'number')
+                  : [],
                 duration: num(w['duration']),
               },
             }),
@@ -274,9 +307,14 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
             id,
             gen,
             'proxy',
-            () => call('make_proxy', { src: source, cache_dir: cache }),
+            (progressId) => call('make_proxy', { src: source, cache_dir: cache, progressId }),
             (p) => ({
-              proxy: { path: str(p['path']), w: num(p['w']), h: num(p['h']), duration: num(p['duration']) },
+              proxy: {
+                path: str(p['path']),
+                w: num(p['w']),
+                h: num(p['h']),
+                duration: num(p['duration']),
+              },
             }),
           ),
         );
@@ -290,6 +328,17 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
       });
       assetChain = queued.catch(() => undefined);
       await queued;
+    };
+
+    /** Runs process(id) and remembers it, so a cache cleanup can wait for it. */
+    const start = (id: string): Promise<void> => {
+      const p = track(process(id));
+      inflight.set(id, p);
+      const clear = (): void => {
+        if (inflight.get(id) === p) inflight.delete(id);
+      };
+      p.then(clear, clear);
+      return p;
     };
 
     const refresh = async (): Promise<void> => {
@@ -337,7 +386,7 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
         Object.keys(next).length === Object.keys(prev).length &&
         Object.entries(next).every(([k, v]) => prev[k] === v);
       if (!same) set({ items: next });
-      for (const id of todo) void track(process(id));
+      for (const id of todo) void start(id);
     };
 
     const unsubscribe = deps.project.subscribe((s, prev) => {
@@ -350,7 +399,65 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
       }
     });
 
-    const importNow = async (paths: readonly string[] | undefined): Promise<ImportResult | null> => {
+    /**
+     * Cache cleanup rule: the generated files of a removed item are deleted when the project save that persists the removal
+     * completes (autosave, manual save or flush). A removal that was undone before that is skipped. Files of removals that are
+     * never saved (project closed first) stay in <project>/cache: they are regenerable and a later save of that project does not
+     * know them. Best effort: a failed call keeps the item pending for the next save.
+     */
+    const flushCleanup = async (): Promise<void> => {
+      const api = deps.api();
+      const ps = deps.project.getState();
+      if (!api || ps.folder === null || pending.size === 0) return;
+      const mediaIds = (): Set<string> =>
+        new Set((deps.project.getState().history?.present.media ?? []).map((e) => e.id));
+      const present = mediaIds();
+      const ids: string[] = [];
+      for (const id of [...pending.keys()]) {
+        if (present.has(id)) pending.delete(id);
+        else ids.push(id);
+      }
+      if (ids.length === 0) return;
+      // a still-running probe or asset call of a removed item may yet write cache files: let it finish first
+      await Promise.all(ids.map((id) => inflight.get(id)?.catch(() => undefined)));
+      if (deps.project.getState().folder !== ps.folder) return;
+      const back = mediaIds();
+      const gone = ids.filter((id) => pending.has(id) && !back.has(id));
+      const items = gone.flatMap((id) => {
+        const it = pending.get(id);
+        return it === undefined ? [] : [it];
+      });
+      if (items.length === 0) return;
+      const out = await guard(api.invoke('cleanupCache', { items }));
+      if (out.ok) for (const id of gone) pending.delete(id);
+    };
+
+    const unsubscribeSave = deps.project.subscribe((s, prev) => {
+      if (s.folder !== prev.folder) pending.clear();
+      else if (prev.dirty && !s.dirty) void track(flushCleanup());
+    });
+
+    // Sidecar progress events (docs/RPC.md) -> setProgress. Only events whose progressId belongs to a call that is still in
+    // flight for the SAME generation of an item are applied, so stale or foreign events are ignored.
+    const onEvent = deps.events?.();
+    const unsubscribeEvents = onEvent
+      ? onEvent(
+          (e: SidecarEvent) => {
+            const pid = e['progressId'];
+            const pct = e['pct'];
+            const route = typeof pid === 'string' ? routes.get(pid) : undefined;
+            if (!route || typeof pct !== 'number' || !Number.isFinite(pct)) return;
+            const cur = get().items[route.id];
+            if (!cur || cur.gen !== route.gen || cur.tasks[route.kind].status !== 'running') return;
+            get().setProgress(route.id, route.kind, pct / 100);
+          },
+          { events: ['progress'] },
+        )
+      : undefined;
+
+    const importNow = async (
+      paths: readonly string[] | undefined,
+    ): Promise<ImportResult | null> => {
       const ps = deps.project.getState();
       const api = deps.api();
       if (!api) {
@@ -375,7 +482,11 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
       if (list.length === 0) return null;
       const current = deps.project.getState().history ?? ps.history;
       const out = await guard(
-        api.invoke('importMedia', { project: current.present, paths: list, mode: get().importMode }),
+        api.invoke('importMedia', {
+          project: current.present,
+          paths: list,
+          mode: get().importMode,
+        }),
       );
       if (!out.ok) {
         set({ lastError: out.error });
@@ -413,13 +524,16 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
         const it = get().items[id];
         if (!it || it.source === null) return Promise.resolve();
         set((s) => ({ items: { ...s.items, [id]: blankItem(id, it.source, ++genCounter) } }));
-        return track(process(id));
+        return start(id);
       },
       rename: (id, name) => {
         const ps = deps.project.getState();
         if (!ps.history?.present.media.some((e) => e.id === id)) return false;
         // eslint-disable-next-line no-control-regex
-        const clean = name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 255);
+        const clean = name
+          .replace(/[\u0000-\u001f]/g, '')
+          .trim()
+          .slice(0, 255);
         ps.edit(
           (d) => {
             const cur = d.ui['mediaNames'];
@@ -434,7 +548,16 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
       },
       remove: (id) => {
         const ps = deps.project.getState();
-        if (!ps.history?.present.media.some((e) => e.id === id)) return false;
+        const entry = ps.history?.present.media.find((e) => e.id === id);
+        if (!entry) return false;
+        // Undoable now; its generated cache is deleted when this removal is saved (flushCleanup).
+        const it = get().items[id];
+        pending.set(id, {
+          source: it?.source ?? entry.originalPath,
+          files: [it?.assets.thumbnails?.path, it?.assets.proxy?.path].filter(
+            (f): f is string => typeof f === 'string' && f !== '',
+          ),
+        });
         ps.edit(
           (d) => {
             d.media = d.media.filter((e) => e.id !== id);
@@ -464,12 +587,18 @@ export function createMediaStore(deps: MediaDeps): StoreApi<MediaBinState> {
         const it = get().items[id];
         if (!it) return;
         const progress = Math.min(1, Math.max(0, fraction));
-        patch(id, it.gen, (x) => withTask(x, kind, { ...x.tasks[kind], status: 'running', progress }));
+        patch(id, it.gen, (x) =>
+          withTask(x, kind, { ...x.tasks[kind], status: 'running', progress }),
+        );
       },
       idle: async () => {
         while (running.size > 0) await Promise.all([...running]);
       },
-      dispose: unsubscribe,
+      dispose: () => {
+        unsubscribe();
+        unsubscribeSave();
+        unsubscribeEvents?.();
+      },
     };
   });
 }

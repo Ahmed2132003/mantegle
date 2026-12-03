@@ -5,6 +5,7 @@ import { copyFile, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/pr
 import { basename, dirname, join, resolve } from 'node:path';
 import { ENGINE_SCHEMA_VERSION, PROJECT_FORMAT_VERSION, emptyProject } from '../../shared/ipc';
 import type {
+  CacheCleanupItem,
   ImportMode,
   ImportResult,
   MediaStatus,
@@ -25,6 +26,7 @@ import {
   serializeProject,
   withProjectExt,
 } from './format';
+import { cleanupCacheFiles } from './cacheCleanup';
 import { importMediaFiles } from './mediaImport';
 
 type Obj = Record<string, unknown>;
@@ -272,7 +274,10 @@ export class ProjectService {
       try {
         text = await readFile(join(folder, PROJECT_FILE), 'utf8');
       } catch (e) {
-        throw new ProjectError('PROJECT_NOT_FOUND', `no ${PROJECT_FILE} in ${folder}: ${errMsg(e)}`);
+        throw new ProjectError(
+          'PROJECT_NOT_FOUND',
+          `no ${PROJECT_FILE} in ${folder}: ${errMsg(e)}`,
+        );
       }
       const parsed = parseProject(text);
       const warnings = [...parsed.warnings];
@@ -334,6 +339,14 @@ export class ProjectService {
     return this.enqueue(async () => {
       if (this.folder === null) throw new ProjectError('NO_PROJECT', 'no project is open');
       return importMediaFiles(ProjectService.valid(project), this.folder, paths, mode);
+    });
+  }
+
+  /** Deletes the generated cache files of removed media from <project>/cache (see cacheCleanup.ts). Originals are never touched. */
+  cleanupCache(items: CacheCleanupItem[]): Promise<{ removed: number }> {
+    return this.enqueue(async () => {
+      if (this.folder === null) throw new ProjectError('NO_PROJECT', 'no project is open');
+      return cleanupCacheFiles(this.folder, items);
     });
   }
 }

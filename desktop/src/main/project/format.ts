@@ -94,7 +94,12 @@ export function parseProject(
     const id: unknown = isObj(e) ? e['id'] : undefined;
     const path: unknown = isObj(e) ? e['path'] : undefined;
     const originalPath: unknown = isObj(e) ? e['originalPath'] : undefined;
-    if (typeof id !== 'string' || id === '' || typeof path !== 'string' || typeof originalPath !== 'string') {
+    if (
+      typeof id !== 'string' ||
+      id === '' ||
+      typeof path !== 'string' ||
+      typeof originalPath !== 'string'
+    ) {
       throw corrupt(`media[${i}] is not a valid media entry`);
     }
     if (seen.has(id)) {
