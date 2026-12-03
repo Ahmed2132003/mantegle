@@ -80,6 +80,12 @@ const en = {
     cancel: 'Cancel',
     styleFailed: 'Could not save the style',
   },
+  recovery: {
+    title: 'Recover unsaved changes?',
+    body: 'The app closed before your last edits were saved. Restore them or keep the saved project.',
+    accept: 'Restore',
+    discard: 'Discard',
+  },
 };
 
 const ar = {
@@ -157,6 +163,12 @@ const ar = {
     overwrite: 'استبدال',
     cancel: 'إلغاء',
     styleFailed: 'تعذّر حفظ النمط',
+  },
+  recovery: {
+    title: 'استرجاع التغييرات غير المحفوظة؟',
+    body: 'أُغلق التطبيق قبل حفظ آخر تعديلاتك. استرجعها أو أبقِ المشروع المحفوظ.',
+    accept: 'استرجاع',
+    discard: 'تجاهل',
   },
 };
 
