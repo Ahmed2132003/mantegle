@@ -10,6 +10,7 @@ import {
   TimelinePanel,
 } from './components/Panels';
 import { Splitter, clamp } from './components/Splitter';
+import { RecoveryPrompt } from './components/RecoveryPrompt';
 import { handleMenuCommand, projectStore } from '../store';
 
 const MIN_SIDE = 200;
@@ -69,6 +70,7 @@ export function App() {
   return (
     <div className="shell" data-testid="app-shell">
       <MenuBar />
+      <RecoveryPrompt />
       <div className="shell__body">
         <div className="shell__top">
           <MediaPanel style={{ width: left }} />
