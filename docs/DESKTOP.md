@@ -60,3 +60,11 @@ the engine's requirements installed. No vector file is committed. To inspect the
 at the top of the file. Regenerate the fixture from the repository root with
 `python tools/mt_make_p18a_fixture.py` (needs `arabic-reshaper` and `python-bidi`), and only when
 engine output changes on purpose.
+
+## Live preview
+Off by default. Enable it in DevTools with `localStorage.setItem('mantegle.livePreview', '1')`, then
+reload. `src/renderer/preview/PreviewPanel.tsx` plays the proxy video and draws the compositor over it.
+Shortcuts: Space/K play or pause, Left/Right one frame, Shift+Left/Right one second, Home/End,
+I/O loop in/out, L clear loop, F accurate frame (`render_still`).
+Media is loaded through `file:` URLs, so use the built app (`npm run build`, `npx electron .`);
+the Vite dev server origin cannot load them.
