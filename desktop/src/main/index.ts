@@ -1,12 +1,16 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
-import { join, resolve } from 'node:path';
-import { IPC_CHANNELS, isProjectMethod, isRpcMethod } from '../shared/ipc';
+import { createHash } from 'node:crypto';
+import { existsSync, statSync } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
+import { dirname, join, resolve } from 'node:path';
+import { IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod } from '../shared/ipc';
 import type { MenuCommand, ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
 import { parseCleanupItems } from './project/cacheCleanup';
 import { ProjectError } from './project/format';
 import { sidecarMigrator } from './project/migrate';
 import { ProjectService } from './project/service';
+import { QueueError, RenderQueue } from './queue/RenderQueue';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
 
 let sidecar: SidecarManager | null = null;
@@ -155,6 +159,110 @@ function registerProjectIpc(): void {
   );
 }
 
+let renderQueue: RenderQueue | null = null;
+
+// P22: serial render queue + its IPC (own channel). Queue files live in userData, one per project folder.
+function registerQueueIpc(mgr: SidecarManager): void {
+  const dir = join(app.getPath('userData'), 'render-queues');
+  const fileFor = (key: string): string =>
+    join(dir, `${createHash('sha1').update(key).digest('hex')}.json`);
+  const queue = new RenderQueue({
+    rpc: mgr,
+    onSidecarEvent: (fn) => mgr.onEvent(fn),
+    store: {
+      load: async (key) => {
+        try {
+          return JSON.parse(await readFile(fileFor(key), 'utf8')) as unknown;
+        } catch {
+          return null;
+        }
+      },
+      save: async (key, data) => {
+        await mkdir(dir, { recursive: true });
+        const file = fileFor(key);
+        await writeFile(`${file}.tmp`, JSON.stringify(data), 'utf8');
+        await rename(`${file}.tmp`, file);
+      },
+    },
+    dirExists: (p) => {
+      try {
+        return statSync(p).isDirectory();
+      } catch {
+        return false;
+      }
+    },
+  });
+  renderQueue = queue;
+  queue.onChange((job, prev) => {
+    broadcast(IPC_CHANNELS.queueEvent, job);
+    if (job.state === 'done' && prev !== 'done' && Notification.isSupported()) {
+      new Notification({ title: 'Mantegle', body: `Export finished: ${job.title}` }).show();
+    }
+  });
+  ipcMain.handle(
+    IPC_CHANNELS.queueInvoke,
+    async (_e, method: unknown, params: unknown): Promise<RpcOutcome<unknown>> => {
+      if (!isQueueMethod(method)) return fail('METHOD_NOT_FOUND', 'queue method is not allowed');
+      if (
+        params !== undefined &&
+        (typeof params !== 'object' || params === null || Array.isArray(params))
+      ) {
+        return fail('INVALID_PARAMS', 'params must be an object');
+      }
+      const p = (params ?? {}) as Record<string, unknown>;
+      const id = String(p['id'] ?? '');
+      try {
+        let result: unknown;
+        switch (method) {
+          case 'list':
+            result = await queue.restore(String(p['project'] ?? ''));
+            break;
+          case 'enqueue':
+            result = queue.enqueue(p);
+            break;
+          case 'cancel':
+            result = queue.cancel(id);
+            break;
+          case 'retry':
+            result = queue.retry(id);
+            break;
+          case 'resume':
+            queue.resume();
+            result = true;
+            break;
+          case 'log':
+            result = queue.log(id);
+            break;
+          case 'openFolder': {
+            const job = queue.get(id);
+            if (!job) return fail('JOB_NOT_FOUND', `unknown render job ${id}`);
+            if (existsSync(job.outputPath)) {
+              shell.showItemInFolder(job.outputPath);
+            } else {
+              const err = await shell.openPath(dirname(job.outputPath));
+              if (err) return fail('OPEN_FAILED', err);
+            }
+            result = true;
+            break;
+          }
+          case 'pickFolder': {
+            const r = await dialog.showOpenDialog({
+              title: 'Export folder',
+              properties: ['openDirectory', 'createDirectory'],
+            });
+            result = r.canceled ? null : (r.filePaths[0] ?? null);
+            break;
+          }
+        }
+        return { ok: true, result };
+      } catch (err) {
+        if (err instanceof QueueError) return fail(err.code, err.message);
+        return fail('INTERNAL', String(err));
+      }
+    },
+  );
+}
+
 function startSidecar(): void {
   if (sidecar) return;
   const mgr = new SidecarManager({
@@ -164,6 +272,7 @@ function startSidecar(): void {
   });
   sidecar = mgr;
   mgr.onEvent((event) => broadcast(IPC_CHANNELS.sidecarEvent, event));
+  registerQueueIpc(mgr);
   ipcMain.handle(IPC_CHANNELS.sidecarLogs, () => mgr.getLogs());
   ipcMain.handle(
     IPC_CHANNELS.rpcInvoke,
@@ -239,5 +348,10 @@ app.on('before-quit', (event) => {
   if (quitting || !sidecar) return;
   quitting = true;
   event.preventDefault();
-  void sidecar.stop().finally(() => app.quit());
+  const sc = sidecar;
+  // The queue stops listening first, so an unfinished render is never recorded as finished.
+  void (renderQueue?.shutdown() ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => sc.stop())
+    .finally(() => app.quit());
 });
