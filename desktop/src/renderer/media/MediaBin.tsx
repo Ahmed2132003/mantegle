@@ -9,7 +9,7 @@ import { selectProject } from '../store/projectStore';
 import type { ProjectState } from '../store/projectStore';
 import { isMediaDrag } from './dragPayload';
 import { MediaItemView } from './MediaItemView';
-import { useMediaText } from './strings';
+import { useMediaText } from './useMediaText';
 
 export interface MediaBinProps {
   /** Override the app-wide stores (tests). */
@@ -17,7 +17,10 @@ export interface MediaBinProps {
   mediaStore?: StoreApi<MediaBinState>;
 }
 
-export function MediaBin({ projectStore = defaultProject, mediaStore = defaultMedia }: MediaBinProps) {
+export function MediaBin({
+  projectStore = defaultProject,
+  mediaStore = defaultMedia,
+}: MediaBinProps) {
   const t = useMediaText();
   const project = useStore(projectStore, selectProject);
   const items = useStore(mediaStore, (s) => s.items);
@@ -76,10 +79,20 @@ export function MediaBin({ projectStore = defaultProject, mediaStore = defaultMe
           <option value="link">{t('link')}</option>
           <option value="copy">{t('copy')}</option>
         </select>
-        <button type="button" data-testid="media-view-grid" aria-pressed={view === 'grid'} onClick={() => ms.setView('grid')}>
+        <button
+          type="button"
+          data-testid="media-view-grid"
+          aria-pressed={view === 'grid'}
+          onClick={() => ms.setView('grid')}
+        >
           {t('grid')}
         </button>
-        <button type="button" data-testid="media-view-list" aria-pressed={view === 'list'} onClick={() => ms.setView('list')}>
+        <button
+          type="button"
+          data-testid="media-view-list"
+          aria-pressed={view === 'list'}
+          onClick={() => ms.setView('list')}
+        >
           {t('list')}
         </button>
       </div>
@@ -90,7 +103,10 @@ export function MediaBin({ projectStore = defaultProject, mediaStore = defaultMe
         </div>
       )}
       {notices.length > 0 && (
-        <ul data-testid="media-notices" style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 11 }}>
+        <ul
+          data-testid="media-notices"
+          style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 11 }}
+        >
           {notices.map((n) => (
             <li key={`${n.path}:${n.code}`} dir="auto">
               {t('skipped')}: {n.path} ({n.code === 'DUPLICATE' ? t('duplicate') : n.message})

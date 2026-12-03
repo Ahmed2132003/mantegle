@@ -7,6 +7,7 @@ import type { MediaBinState } from './mediaStore';
 export * from './commandStack';
 export * from './mediaStore';
 export * from './projectStore';
+export * from './menuCommands';
 
 /** The app-wide project store; talks to the main process through window.mantegleProject. */
 export const projectStore = createProjectStore({ api: () => window.mantegleProject });
@@ -20,6 +21,7 @@ export const mediaStore = createMediaStore({
   project: projectStore,
   rpc: () => window.mantegle?.rpc,
   api: () => window.mantegleProject,
+  events: () => window.mantegle?.onEvent,
 });
 
 export function useMediaStore<T>(selector: (s: MediaBinState) => T): T {

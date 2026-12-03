@@ -2,7 +2,8 @@ import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { AssetKind, MediaItem, MediaView } from '../store/mediaStore';
 import { buildMediaDragPayload, writeMediaDragPayload } from './dragPayload';
-import { useMediaText } from './strings';
+import { useMediaText } from './useMediaText';
+import { Waveform } from './Waveform';
 
 export interface MediaItemViewProps {
   item: MediaItem;
@@ -137,8 +138,13 @@ export function MediaItemView(props: MediaItemViewProps) {
             {name}
           </div>
         )}
-        {meta !== '' && <div data-testid={`media-meta-${item.id}`} style={{ fontSize: 11 }}>{meta}</div>}
+        {meta !== '' && (
+          <div data-testid={`media-meta-${item.id}`} style={{ fontSize: 11 }}>
+            {meta}
+          </div>
+        )}
         <Badge item={item} />
+        {item.assets.waveform && <Waveform id={item.id} peaks={item.assets.waveform.peaks} />}
         {item.state === 'error' && item.error && (
           <div data-testid={`media-error-${item.id}`} dir="auto" style={{ fontSize: 11 }}>
             {item.error.message}

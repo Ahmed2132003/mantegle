@@ -23,7 +23,12 @@ const svc = (extra: Partial<ConstructorParameters<typeof ProjectService>[0]> = {
 function sample(): ProjectData {
   return {
     ...emptyProject(),
-    job: { schema_version: 1, canvas: [1080, 1920], output: 'o.mp4', captions: [{ text: 'مرحبا' }] },
+    job: {
+      schema_version: 1,
+      canvas: [1080, 1920],
+      output: 'o.mp4',
+      captions: [{ text: 'مرحبا' }],
+    },
     ui: { zoom: 1.5, panels: { left: 260 } },
     media: [{ id: 'a', path: 'media/a.mp4', originalPath: join(root, 'orig', 'a.mp4') }],
   };
@@ -132,7 +137,9 @@ test('duplicate_media_ids_warn_and_corrupt_files_are_rejected', () => {
   expect(r.project.media).toHaveLength(1);
   expect(r.warnings).toEqual(['DUPLICATE_MEDIA:a']);
   expect(() => parseProject('{nope')).toThrow(ProjectError);
-  expect(() => parseProject(JSON.stringify({ version: 1, job: 1, media: [] }))).toThrow(ProjectError);
+  expect(() => parseProject(JSON.stringify({ version: 1, job: 1, media: [] }))).toThrow(
+    ProjectError,
+  );
   expect(() => parseProject(JSON.stringify({ ...p, version: 99 }))).toThrow(/newer/);
 });
 
@@ -174,5 +181,9 @@ test('saving_a_migrated_project_backs_up_the_old_file', async () => {
   await s.save(r.project);
   const names = await readdir(folder);
   expect(names).toContain('project.v1.s0.bak.json');
-  expect(parseProject(await readFile(join(folder, 'project.json'), 'utf8')).project.job['schema_version']).toBe(1);
+  expect(
+    parseProject(await readFile(join(folder, 'project.json'), 'utf8')).project.job[
+      'schema_version'
+    ],
+  ).toBe(1);
 });
