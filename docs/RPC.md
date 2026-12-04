@@ -29,7 +29,10 @@ cancelled and awaited, exit code 0.
 | render_still | `job`, `t`, `out_path`, `cache_dir?` | `{path}` |
 | render_preview | `job`, `t0`, `t1`, `scale`, `cache_dir?` | preview dict |
 | render | `job` | `{jobId, state: "queued", position}` (answered before any event of that job) |
-| cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND` |
+| cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND`; also accepts `req-<id>` of a running transcribe/download_model |
+| list_models | `cache_dir?` | `{models: [{name, size_mb, installed, path\|null}], models_dir, ai_installed}` |
+| download_model | `model` (tiny\|base\|small\|medium), `cache_dir?` | `{model, path, size_mb, installed, already_installed}` |
+| transcribe | `media`, `language=auto\|ar\|en`, `model=base`, `device=auto\|cpu\|cuda`, `word_timestamps=true`, `initial_prompt?`, `out_dir?`, `cache_dir?` | `{words_path, srt_path, language, duration, model, n_words}` |
 
 `cache_dir` defaults to a temp folder created once per server and removed at shutdown. `render_still` without `cache_dir` is
 uncached (old behaviour). `job` is a job object or a path to a `*_job.json`.
@@ -53,6 +56,27 @@ and it never runs; cancelling the active job stops ffmpeg and ends with `error{c
 <- {"id":3,"result":{"jobId":"j1","state":"done","cancelled":false}}
 ```
 Adding a method: `from mt.rpc.server import register; register("name", fn(server, params), slow=False)`.
+
+## Transcription (P24, optional `faster-whisper`)
+`transcribe` and `download_model` are slow methods (own thread). They stream `log`/`progress` events with `jobId` = `req-<request id>`
+(no `state` event; the result of the request is the end) and can be cancelled with `cancel {jobId: "req-<id>"}`. EOF cancels them.
+- Models live in `<cache_dir>/models/<name>`. The default `cache_dir` is a temp folder removed at shutdown, so a client that wants
+  to keep models MUST pass a persistent `cache_dir` to `list_models`, `download_model` and `transcribe`.
+- `transcribe` never downloads: a missing model = `MODEL_NOT_INSTALLED` (call `download_model` first). No internet during a download
+  = `OFFLINE`. Other codes: `AI_NOT_INSTALLED` (faster-whisper / huggingface_hub missing; `details.hint` = `pip install faster-whisper`),
+  `BAD_ARGUMENT`, `MEDIA_NOT_FOUND`, `MEDIA_NO_AUDIO`, `MODEL_DOWNLOAD_FAILED`, `CANCELLED`. `list_models` works without faster-whisper.
+- Audio is extracted with ffmpeg to 16 kHz mono wav (`<cache_dir>/asr`). `initial_prompt` biases the decoder toward domain terms.
+- Outputs go to `out_dir` (default `<cache_dir>/transcripts/<key>`): `words.json` and `transcript.srt` (max 42 chars per line, max 2 lines,
+  max 6 s per cue, words never split, text unchanged: Arabic stays in logical order and is shaped only when drawn).
+
+words.json (version 1, consumed by P25):
+```
+{"version": 1, "language": "en", "duration": 12.48, "model": "base",
+ "words": [{"start": 0.0, "end": 0.42, "text": "hello", "prob": 0.93}],
+ "segments": [{"start": 0.0, "end": 1.9, "text": "hello world", "words": [0, 1]}]}
+```
+Times are seconds rounded to 3 decimals; `start` never decreases and `end >= start`; `prob` is a number 0..1 or null; `segments[].words`
+are indices into `words` (empty when `word_timestamps` is false). `mt.ai.transcribe.validate_words_doc(doc)` lists schema problems.
 
 ## Desktop client (P13)
 `desktop/src/main/SidecarManager.ts` owns the process (only the Electron main process spawns it); `desktop/src/main/rpc.ts`

@@ -71,6 +71,12 @@ def _selftest_p11(rec, quiet, feed, A, tmp):
     run_p11(rec)
 
 
+@selftest_check("P24: transcription engine (SRT, words.json, model manager, fake backend, RPC)")
+def _selftest_p24(rec, quiet, feed, A, tmp):
+    from mt.engine.transcribe_selftest import run_p24
+    run_p24(rec)
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc
