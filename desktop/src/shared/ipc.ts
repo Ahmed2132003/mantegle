@@ -94,6 +94,46 @@ export interface RpcMethods {
     result: { path: string; status: string; issues: unknown[] };
   };
   list_fonts: { params: void; result: { fonts: unknown[] } };
+  /** Needs the persistent `cache_dir` to keep models (docs/RPC.md). */
+  list_models: {
+    params: Cache;
+    result: {
+      models: { name: string; size_mb: number; installed: boolean; path: string | null }[];
+      models_dir: string;
+      ai_installed: boolean;
+    };
+  };
+  /** Slow: streams {event:'progress'|'log', jobId:'req-<id>'}; cancel with `cancel`. */
+  download_model: {
+    params: { model: string } & Cache;
+    result: {
+      model: string;
+      path: string;
+      size_mb: number;
+      installed: boolean;
+      already_installed: boolean;
+    };
+  };
+  /** Slow: same events as download_model. Never downloads (MODEL_NOT_INSTALLED). */
+  transcribe: {
+    params: {
+      media: string;
+      language?: 'auto' | 'ar' | 'en';
+      model?: string;
+      device?: 'auto' | 'cpu' | 'cuda';
+      word_timestamps?: boolean;
+      initial_prompt?: string;
+      out_dir?: string;
+    } & Cache;
+    result: {
+      words_path: string;
+      srt_path: string;
+      language: string;
+      duration: number;
+      model: string;
+      n_words: number;
+    };
+  };
 }
 export type RpcMethodName = keyof RpcMethods;
 
@@ -117,6 +157,9 @@ export const RPC_METHODS = [
   'get_saved_template',
   'save_template',
   'list_fonts',
+  'list_models',
+  'download_model',
+  'transcribe',
 ] as const satisfies readonly RpcMethodName[];
 
 export function isRpcMethod(value: unknown): value is RpcMethodName {
