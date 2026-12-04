@@ -12,27 +12,20 @@ import { sidecarMigrator } from './project/migrate';
 import { ProjectService } from './project/service';
 import { QueueError, RenderQueue } from './queue/RenderQueue';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
+import { resolveSidecarLaunch } from './sidecarLaunch';
 
 let sidecar: SidecarManager | null = null;
 let quitting = false;
 
-// Dev: `python montage.py --serve` from the repo root (override: MANTEGLE_PYTHON, MANTEGLE_REPO_ROOT).
-// Packaged: <resources>/engine/mantegle-engine[.exe] --serve (the binary itself is produced by P23A).
+// Dev vs packaged resolution lives in ./sidecarLaunch.
 function sidecarLaunch(): { pythonPath: string; args: string[]; cwd: string } {
-  if (app.isPackaged) {
-    const exe = process.platform === 'win32' ? 'mantegle-engine.exe' : 'mantegle-engine';
-    return {
-      pythonPath: join(process.resourcesPath, 'engine', exe),
-      args: ['--serve'],
-      cwd: process.resourcesPath,
-    };
-  }
-  const repoRoot = process.env['MANTEGLE_REPO_ROOT'] ?? resolve(app.getAppPath(), '..');
-  return {
-    pythonPath: process.env['MANTEGLE_PYTHON'] ?? 'python',
-    args: [join(repoRoot, 'montage.py'), '--serve'],
-    cwd: repoRoot,
-  };
+  return resolveSidecarLaunch({
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    resourcesPath: process.resourcesPath,
+    appPath: resolve(app.getAppPath()),
+    env: process.env,
+  });
 }
 
 function broadcast(channel: string, payload: unknown): void {
