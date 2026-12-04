@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 from mt import common as _c
+from mt.h264 import H264_CPU_ORDER, h264_cpu_args, pick_cpu_encoder
 
 HW_ENCODERS = ("h264_nvenc", "h264_qsv", "h264_amf", "h264_videotoolbox")
 CPU_NAMES = ("cpu", "libx264", "software")
@@ -195,10 +196,10 @@ def probe_encoders(refresh=False):
 # ---- resolution and ffmpeg arguments ---------------------------------------------------------------------------
 def resolve_export(cfg):
     """JSON-friendly dict of everything the command builder needs; hardware choice is validated by a test encode,
-    otherwise encoder='libx264' and 'fallback' says why."""
+    otherwise encoder is the picked CPU encoder and 'fallback' says why."""
     name = cfg.get("export_preset") or "custom"
     ex = dict(_conf(name, cfg.get("export")), preset=name, requested=_norm_encoder(cfg.get("encoder")),
-              encoder="libx264", hw=False, fallback=None, best_quality=bool(cfg.get("best_quality")))
+              encoder=pick_cpu_encoder(_ffmpeg()), hw=False, fallback=None, best_quality=bool(cfg.get("best_quality")))
     pref = ex["requested"]
     if pref != "cpu":
         pr = probe_encoders()
@@ -213,7 +214,7 @@ def resolve_export(cfg):
 
 
 def cpu_fallback(ex, reason):
-    return dict(ex, encoder="libx264", hw=False, fallback=str(reason)[:300])
+    return dict(ex, encoder=pick_cpu_encoder(_ffmpeg()), hw=False, fallback=str(reason)[:300])
 
 
 def _x2(b):
@@ -225,13 +226,16 @@ def video_args(ex, preview=False):
     br, crf = ex.get("bitrate"), ex.get("crf")
     if ex.get("hw"):
         return ["-c:v", ex["encoder"], "-b:v", br or HW_DEFAULT_BITRATE]
-    a = ["-c:v", "libx264", "-preset", "ultrafast" if preview else ("slow" if ex.get("best_quality") else "veryfast")]
-    if crf is not None:
-        a += ["-crf", "23" if preview else str(crf)]
-        if br and not preview:
-            a += ["-maxrate", br, "-bufsize", _x2(br)]
-    else:
-        a += ["-b:v", br]
+    enc = ex.get("encoder")
+    if enc not in H264_CPU_ORDER:
+        enc = pick_cpu_encoder(_ffmpeg())
+    preset = "ultrafast" if preview else ("slow" if ex.get("best_quality") else "veryfast")
+    if crf is None:
+        return h264_cpu_args(preset, bitrate=br, encoder=enc)
+    cap = None if preview else br
+    a = h264_cpu_args(preset, crf=23 if preview else crf, bitrate=cap, encoder=enc)
+    if cap and enc == "libx264":
+        a += ["-maxrate", cap, "-bufsize", _x2(cap)]
     return a
 
 

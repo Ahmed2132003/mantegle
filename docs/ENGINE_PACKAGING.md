@@ -12,9 +12,15 @@ Inside an activated venv, from the repo root:
 - `-AllowGplFfmpeg`: accept a GPL ffmpeg for local testing only. Never distribute that output.
 - PyInstaller (6.1 or newer, below 7) is installed by the script; it is not a runtime requirement.
 
-## Known limitation: LGPL ffmpeg and libx264
-The engine's CPU encoder is `libx264`, which only exists in GPL builds of ffmpeg. With an LGPL build, CPU renders
-(and therefore the smoke render) are expected to fail. This must be resolved before distribution.
+## H.264 and the LGPL ffmpeg
+The distributed engine ships an LGPL ffmpeg, which has no `libx264`. For CPU encodes the engine uses the first encoder
+that is listed by ffmpeg and passes a one-frame test: `libx264` > `libopenh264` > `h264_mf`. Source runs and local GPL
+test builds therefore keep using `libx264`.
+
+- `MT_H264=<name>` forces one of those three names (no test is run).
+- `h264_mf` is the Windows Media Foundation encoder: it needs Windows.
+- `libopenh264` and `h264_mf` have no preset or CRF here: quality is bitrate-based.
+- The build script stops if ffmpeg lists none of the three.
 
 ## Layout and paths
 Output is a one-folder build, `dist/engine/`: `engine.exe`, `fonts/`, `schema/`, `manifests/`, `bin/`, `licenses/`.

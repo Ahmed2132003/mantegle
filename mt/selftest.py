@@ -83,6 +83,12 @@ def _selftest_p23a(rec, quiet, feed, A, tmp):
     run_p23a(rec)
 
 
+@selftest_check("P23A: LGPL H.264 fallback")
+def _selftest_p23a2(rec, quiet, feed, A, tmp):
+    from mt.engine.h264_selftest import run_p23a2
+    run_p23a2(rec)
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc

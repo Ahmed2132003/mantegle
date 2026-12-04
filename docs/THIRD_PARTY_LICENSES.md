@@ -18,6 +18,10 @@ The licence texts shipped with each component are authoritative (`licenses/` and
 | Python and its libraries | runtime | see the bundled LICENSE files | https://www.python.org |
 
 ## FFmpeg
+- The distributable ffmpeg is an LGPL build without `libx264`. The engine falls back to `libopenh264`, then
+  `h264_mf` (Windows Media Foundation).
+- If the shipped build includes `libopenh264`, add the OpenH264 licence (BSD 2-Clause) and review H.264 patent
+  obligations before release.
 - Legal notes: https://ffmpeg.org/legal.html. LGPL builds are published for example at
   https://github.com/BtbN/FFmpeg-Builds (pick an `lgpl` archive).
 - `bin/FFMPEG_BUILD.txt` records the exact version and configure flags of the shipped binaries.
