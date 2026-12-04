@@ -10,7 +10,12 @@
     "template_id": {"type": "integer"},
     "canvas": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 1}},
     "video": {"type": ["string", "null"]},
-    "captions": {"type": "array", "items": {"type": "object"}},
+    "captions": {"type": "array", "items": {"type": "object", "properties": {
+      "karaoke": {"enum": ["highlight", "follow", "pop", "off", "", null], "description": "Word-level karaoke from words_json; empty or absent = off"},
+      "words_json": {"type": ["string", "null"], "description": "Path of a words.json (version 1); srt is the fallback"},
+      "karaoke_words": {"type": "integer", "minimum": 1, "description": "Words per group (default 4)"},
+      "karaoke_gap": {"type": "number", "minimum": 0, "description": "Pause in seconds that closes a group (default 0.6)"}
+    }}},
     "background": {"type": ["object", "null"]},
     "layers": {"type": "array"},
     "texts": {"type": "array", "items": {"type": "object"}},

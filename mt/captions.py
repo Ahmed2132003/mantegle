@@ -1,4 +1,8 @@
-"""mt.captions - moved from montage.py by tools/mt_move.py"""
+"""mt.captions - moved from montage.py by tools/mt_move.py
+
+Karaoke stream keys (P25, all optional, off by default): karaoke = "highlight" | "follow" | "pop"; words_json = words.json v1 path
+(srt stays required and is the fallback); karaoke_words = words per group (4); karaoke_gap = pause in seconds that closes a group (0.6).
+"""
 from mt.fonts import ARABIC_RE, is_rtl_text, load_font, shape
 from mt.common import D, T2_ACCENT, ask, ask_choice, c_color, c_float, c_int, c_percent, yn
 from mt.ask import ask_anim, ask_font
@@ -316,6 +320,12 @@ def ask_caption_style(idx, srt_path):
 # ----------------------------------------------------------------------------
 def stream_groups(cues, c):
     """Caption groups for one SRT: [(start, end, [[word, highlighted], ...]), ...]"""
+    if c.get("karaoke") in KARAOKE_MODES:                                # P25: words.json drives the steps; unusable file = SRT cues below
+        words = load_words_doc(c.get("words_json"))
+        if words:
+            steps = karaoke_steps(words_groups(words, c), c["karaoke"])
+            if steps:
+                return steps
     toks = []
     for ci, (s, e, text) in enumerate(cues):
         pm = parse_markup(text)
@@ -365,6 +375,82 @@ def stream_groups(cues, c):
             if 0 <= groups[i + 1][0] - groups[i][1] < 0.5:
                 groups[i][1] = groups[i + 1][0]
     return [tuple(g) for g in groups]
+
+
+# ----------------------------------------------------------------------------
+# Word-level karaoke (P25): words.json (P24) -> one step per spoken word
+# ----------------------------------------------------------------------------
+KARAOKE_MODES = ("highlight", "follow", "pop")
+
+
+def load_words_doc(path):
+    """words.json v1 -> [(text, start, end), ...]; None when the path is empty, missing, unreadable, invalid or holds no word."""
+    if not path:
+        return None
+    try:
+        import json
+        from mt.ai.transcribe import validate_words_doc
+        doc = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        if validate_words_doc(doc):
+            return None
+        return [(w["text"].strip(), float(w["start"]), float(w["end"])) for w in doc["words"]] or None
+    except Exception:
+        return None
+
+
+def _karaoke_num(v, cast, lo, default):
+    try:
+        x = cast(v)
+    except Exception:
+        return default
+    return x if x >= lo else default
+
+
+def words_groups(words, c):
+    """[(text, start, end), ...] -> [[[text, start, end, keyword_hl], ...], ...]; token order stays the speech order."""
+    try:
+        words = [(str(w[0]), float(w[1]), float(w[2])) for w in words or []]
+        n = _karaoke_num(c.get("karaoke_words"), int, 1, 4)
+        gap = _karaoke_num(c.get("karaoke_gap"), float, 0.0, 0.6)
+        seqs = kw_sequences(split_keywords(str(c.get("keywords") or "")))
+        flags = apply_keywords([[w[0], False] for w in words], seqs)
+    except Exception:
+        return []
+    groups, cur = [], []
+    for (text, s, e), (_t, hl) in zip(words, flags):
+        if cur and s - cur[-1][2] > gap:
+            groups.append(cur)
+            cur = []
+        cur.append([text, s, e, hl])
+        if len(cur) >= n or (len(cur) >= 2 and re.search(r"[.!?\u061f\u060c,;:]$", text)):
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    return groups
+
+
+def karaoke_steps(groups, mode):
+    """words_groups output -> [(start, end, [[word, highlighted], ...]), ...], one step per spoken word.
+    'follow' keeps every word already spoken highlighted; 'highlight' and 'pop' mark only the current one. Zero-length steps are dropped."""
+    try:
+        groups = [g for g in groups or [] if g]
+        out = []
+        for gi, g in enumerate(groups):
+            for i, w in enumerate(g):
+                st = w[1]
+                if i + 1 < len(g):
+                    en = g[i + 1][1]
+                else:
+                    en = w[2]
+                    if gi + 1 < len(groups):
+                        en = min(en, groups[gi + 1][0][1])               # overlapping speech never stacks two groups
+                if en <= st:
+                    continue
+                out.append((st, en, [[x[0], bool(x[3] or (j <= i if mode == "follow" else j == i))] for j, x in enumerate(g)]))
+        return out
+    except Exception:
+        return []
 
 
 def caption_streams(cfg):

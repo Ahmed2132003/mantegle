@@ -77,6 +77,13 @@ def _selftest_p24(rec, quiet, feed, A, tmp):
     run_p24(rec)
 
 
+@selftest_check("P25: word-level karaoke captions (grouping, steps, RTL, fallback, T4 frames)")
+def _selftest_p25(rec, quiet, feed, A, tmp):
+    from mt.engine.karaoke_selftest import run_p25
+    run_p25(rec, {"quiet": quiet, "A": A, "tmp": tmp, "dir": _t4_dir, "job": _t4_job, "cap": _t4_cap, "still": _t4_still,
+                  "canvases": _T4_CV, "bbox": _dbbox, "inside": _t4_inside})
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc
