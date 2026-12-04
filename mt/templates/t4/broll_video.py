@@ -39,8 +39,9 @@ def _vf(plan, fps_s, pix):
 
 def _transcode(plan, fps_s, nfr, tmpdir):
     out = os.path.join(tmpdir, "t4broll.mp4")
+    from mt.h264 import h264_cpu_args
     cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", *_src_args(plan, fps_s), "-an", "-vf", _vf(plan, fps_s, "yuv420p"),
-           "-frames:v", str(nfr), "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", out]
+           "-frames:v", str(nfr), *h264_cpu_args("veryfast", crf=16), "-pix_fmt", "yuv420p", out]
     r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0 or not os.path.isfile(out):
         raise RuntimeError(r.stderr[-300:] or "FFmpeg could not write the clip")

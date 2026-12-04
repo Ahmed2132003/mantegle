@@ -294,9 +294,10 @@ def render_preview(cfg, t0, t1, scale, cache_dir=None, cancel=None):
                     cancel.raise_if_cancelled()
             except _ev.RenderCancelled as e:
                 raise _err("CANCELLED", "the preview was cancelled", {}) from e
+            from mt.h264 import h264_cpu_args
             cmd = [_common.FFMPEG, "-v", "error", "-y", "-framerate", f"{fps:.6f}", "-i", os.path.join(work, "f%05d.png"),
-                   "-vf", f"scale={w}:{h}:flags=bicubic,format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast",
-                   "-crf", "28", "-movflags", "+faststart", str(part)]
+                   "-vf", f"scale={w}:{h}:flags=bicubic,format=yuv420p", *h264_cpu_args("ultrafast", crf=28),
+                   "-movflags", "+faststart", str(part)]
             p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
             if p.returncode != 0 or not part.is_file() or part.stat().st_size <= 0:
                 raise _err("PREVIEW_FAILED", "FFmpeg could not encode the preview", {"stderr": (p.stderr or "")[-600:]})

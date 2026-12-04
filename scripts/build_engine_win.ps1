@@ -34,8 +34,9 @@ if ($Version -match "--enable-gpl") {
     Write-Warning "GPL ffmpeg: for LOCAL testing only, do not distribute this output."
 }
 $Encoders = (& $FfmpegExe -hide_banner -encoders) -join "`n"
-if ($Encoders -notmatch "libx264") {
-    Write-Warning "this ffmpeg has no libx264 (the engine's CPU encoder): the smoke render is expected to fail."
+Assert-Ok "ffmpeg -encoders"
+if ($Encoders -notmatch "(?m)^\s*V\S{5}\s+(libx264|libopenh264|h264_mf)\s") {
+    throw "this ffmpeg has no H.264 encoder the engine can use (libx264, libopenh264 or h264_mf)"
 }
 
 if (-not $FribidiDll) {
