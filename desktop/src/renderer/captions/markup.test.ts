@@ -14,21 +14,87 @@ import type { Token } from './markup';
 
 // Expected values were derived by hand from mt/captions.py parse_markup (see MT-TESTS for a command that prints the Python side).
 const VECTORS: [string, Token[]][] = [
-  ['a *b c* d', [['a', false], ['b', true], ['c', true], ['d', false]]],
+  [
+    'a *b c* d',
+    [
+      ['a', false],
+      ['b', true],
+      ['c', true],
+      ['d', false],
+    ],
+  ],
   ['*a*', [['a', true]]],
-  ['x *y z', [['x', false], ['y', true], ['z', true]]],
+  [
+    'x *y z',
+    [
+      ['x', false],
+      ['y', true],
+      ['z', true],
+    ],
+  ],
   ['*', []],
   ['* a', [['a', false]]],
-  ['a*b c', [['ab', false], ['c', false]]],
-  ['*a b*c d', [['a', true], ['bc', true], ['d', true]]],
-  ['  a   b  ', [['a', false], ['b', false]]],
-  ['*a* *b*', [['a', true], ['b', true]]],
-  ['*hello,* world', [['hello,', true], ['world', false]]],
+  [
+    'a*b c',
+    [
+      ['ab', false],
+      ['c', false],
+    ],
+  ],
+  [
+    '*a b*c d',
+    [
+      ['a', true],
+      ['bc', true],
+      ['d', true],
+    ],
+  ],
+  [
+    '  a   b  ',
+    [
+      ['a', false],
+      ['b', false],
+    ],
+  ],
+  [
+    '*a* *b*',
+    [
+      ['a', true],
+      ['b', true],
+    ],
+  ],
+  [
+    '*hello,* world',
+    [
+      ['hello,', true],
+      ['world', false],
+    ],
+  ],
   ['*a*.', [['a.', true]]],
   ['**a**', [['a', true]]],
-  ['*(a)* b', [['(a)', true], ['b', false]]],
-  ['*أحمد* إبراهيم', [['أحمد', true], ['إبراهيم', false]]],
-  ['أنا *المعرفة* مع Flutter', [['أنا', false], ['المعرفة', true], ['مع', false], ['Flutter', false]]],
+  [
+    '*(a)* b',
+    [
+      ['(a)', true],
+      ['b', false],
+    ],
+  ],
+  [
+    '*أحمد* إبراهيم',
+    [
+      ['أحمد', true],
+      ['إبراهيم', false],
+    ],
+  ],
+  [
+    'أنا *المعرفة* مع Flutter',
+    [
+      ['أنا', false],
+      ['المعرفة', true],
+      ['مع', false],
+      ['Flutter', false],
+    ],
+  ],
   ['', []],
 ];
 
@@ -66,9 +132,19 @@ describe('keywords (norm_tok / split_keywords / apply_keywords)', () => {
     expect(splitKeywords(undefined)).toEqual([]);
   });
   it('finds sequences and highlights them', () => {
-    expect(findSequences(['a', 'b', 'a'], [['a']])).toEqual([[0, 1], [2, 1]]);
-    const out = applyKeywords(parseMarkup('Ahmed Ibrahim dev'), kwSequences(splitKeywords('ahmed ibrahim; x')));
-    expect(out).toEqual([['Ahmed', true], ['Ibrahim', true], ['dev', false]]);
+    expect(findSequences(['a', 'b', 'a'], [['a']])).toEqual([
+      [0, 1],
+      [2, 1],
+    ]);
+    const out = applyKeywords(
+      parseMarkup('Ahmed Ibrahim dev'),
+      kwSequences(splitKeywords('ahmed ibrahim; x')),
+    );
+    expect(out).toEqual([
+      ['Ahmed', true],
+      ['Ibrahim', true],
+      ['dev', false],
+    ]);
   });
 });
 

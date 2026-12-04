@@ -13,7 +13,12 @@ const SRT =
 const MANIFEST: ManifestLike = {
   groups: [
     { scope: 'job', fields: [{ path: 'captions[].srt', type: 'media', default: '' }] },
-    { scope: 'job', fields: [{ path: 'captions[].keywords', type: 'text', label_en: 'Highlight words', default: '' }] },
+    {
+      scope: 'job',
+      fields: [
+        { path: 'captions[].keywords', type: 'text', label_en: 'Highlight words', default: '' },
+      ],
+    },
     { scope: 'template', fields: [{ path: 'frame.on', type: 'bool', default: false }] },
   ],
 };
@@ -89,6 +94,22 @@ describe('CaptionsPanel', () => {
     expect(screen.getAllByTestId('captions-issue-overlap')).toHaveLength(1);
   });
 
+  it('imports an SRT file over pending edits', async () => {
+    setup();
+    await loaded();
+    fireEvent.change(screen.getByTestId('captions-text-1'), { target: { value: 'Bye' } });
+    const bytes = new TextEncoder().encode('1\n00:00:01,000 --> 00:00:03,000\nFresh start\n');
+    const file = new File([bytes], 'new.srt', { type: 'text/plain' });
+    if (typeof (file as { arrayBuffer?: unknown }).arrayBuffer !== 'function') {
+      // older jsdom: Blob.arrayBuffer is missing, polyfilled for this test only
+      Object.defineProperty(file, 'arrayBuffer', { value: async () => bytes.buffer });
+    }
+    fireEvent.change(screen.getByTestId('captions-import-input'), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getAllByTestId(/^captions-row-/)).toHaveLength(1));
+    expect(val('captions-text-0')).toBe('Fresh start');
+    expect(val('captions-start-0')).toBe('00:00:01,000');
+  });
+
   it('previews Arabic as RTL and switches to LTR', async () => {
     setup();
     await loaded();
@@ -110,7 +131,9 @@ describe('CaptionsPanel', () => {
     const { box } = setup();
     await screen.findByTestId('captions-style-keywords');
     expect(screen.queryAllByTestId(/^captions-style-/)).toHaveLength(1);
-    fireEvent.change(screen.getByTestId('captions-style-keywords'), { target: { value: 'Flutter' } });
+    fireEvent.change(screen.getByTestId('captions-style-keywords'), {
+      target: { value: 'Flutter' },
+    });
     expect(box.v.job.captions[0]?.keywords).toBe('Flutter');
   });
 

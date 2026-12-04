@@ -59,7 +59,12 @@ describe('srt malformed input', () => {
     expect(r.cues).toHaveLength(2);
     const codes = r.issues.map((i) => i.code);
     expect(codes).toEqual(
-      expect.arrayContaining(['malformed-timestamp', 'orphan-text', 'invalid-duration', 'empty-text']),
+      expect.arrayContaining([
+        'malformed-timestamp',
+        'orphan-text',
+        'invalid-duration',
+        'empty-text',
+      ]),
     );
     expect(r.issues.find((i) => i.code === 'malformed-timestamp')?.message).toMatch(/Line 3/);
   });
@@ -110,7 +115,11 @@ describe('cue editing', () => {
     expect(splitCue([cue('a', 0, 4, 'one')], 'a').error).toBe('split-text');
   });
   it('merges nonadjacent cues', () => {
-    const r = mergeCues([cue('a', 0, 1, 'x *y*'), cue('b', 1, 2, 'mid'), cue('c', 5, 6, 'z')], 'a', 'c');
+    const r = mergeCues(
+      [cue('a', 0, 1, 'x *y*'), cue('b', 1, 2, 'mid'), cue('c', 5, 6, 'z')],
+      'a',
+      'c',
+    );
     expect(plain(r.cues)).toEqual([
       { start: 0, end: 6, text: 'x *y* z' },
       { start: 1, end: 2, text: 'mid' },

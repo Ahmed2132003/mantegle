@@ -44,11 +44,7 @@ export function toggleHighlight(text: string, index: number): string {
 }
 
 export function normTok(s: string): string {
-  const r = s
-    .replace(TASH, '')
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه');
+  const r = s.replace(TASH, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
   return r.replace(/[^\p{L}\p{N}_]/gu, '').toLowerCase();
 }
 

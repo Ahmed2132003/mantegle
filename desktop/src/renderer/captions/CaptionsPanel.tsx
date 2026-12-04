@@ -94,7 +94,12 @@ const readViaFetch = async (path: string): Promise<string> => {
   return decodeSrtBytes(await res.arrayBuffer());
 };
 
-function setStreamKey(job: Record<string, unknown>, idx: number, key: string, value: unknown): void {
+function setStreamKey(
+  job: Record<string, unknown>,
+  idx: number,
+  key: string,
+  value: unknown,
+): void {
   if (!Array.isArray(job['captions'])) job['captions'] = [];
   const caps = job['captions'] as unknown[];
   while (caps.length <= idx) caps.push({});
@@ -115,7 +120,12 @@ function nextPath(folder: string, prev: string): string {
 const camel = (code: string): string => code.replace(/-(\w)/g, (_m, c: string) => c.toUpperCase());
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
-function TimeField(props: { value: number; onCommit: (v: number) => void; testId: string; label: string }) {
+function TimeField(props: {
+  value: number;
+  onCommit: (v: number) => void;
+  testId: string;
+  label: string;
+}) {
   const [draft, setDraft] = useState<string | null>(null);
   const parsed = draft === null ? null : parseTimestamp(draft);
   const bad = draft !== null && parsed === null;
@@ -176,7 +186,8 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
   const templateId = typeof tid === 'number' ? tid : null;
 
   const fail = (text: string): void => setStatus({ kind: 'error', text });
-  const confirmFn = (m: string): boolean => (deps.current.confirm ?? ((x: string) => window.confirm(x)))(m);
+  const confirmFn = (m: string): boolean =>
+    (deps.current.confirm ?? ((x: string) => window.confirm(x)))(m);
 
   useEffect(() => {
     let alive = true;
@@ -245,7 +256,10 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
   };
 
   const doEdit = (recipe: (j: Record<string, unknown>) => void, label: string): void =>
-    (deps.current.edit ?? projectStore.getState().edit)((d) => recipe(d.job as Record<string, unknown>), { label });
+    (deps.current.edit ?? projectStore.getState().edit)(
+      (d) => recipe(d.job as Record<string, unknown>),
+      { label },
+    );
 
   const setStyle = (key: string, value: unknown): void => {
     if (legacy || !stream) return fail(t('captions.legacy', 'Unsupported captions format'));
@@ -282,7 +296,8 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
   const onImport = (e: ChangeEvent<HTMLInputElement>): void => {
     const f = e.target.files?.[0];
     if (!f) return;
-    if (dirty && !confirmFn(t('captions.confirmImport', 'Replace the unsaved caption edits?'))) return;
+    if (dirty && !confirmFn(t('captions.confirmImport', 'Replace the unsaved caption edits?')))
+      return;
     void f
       .arrayBuffer()
       .then((buf) => {
@@ -298,7 +313,9 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
   };
 
   const onExport = (): void => {
-    const url = URL.createObjectURL(new Blob([serializeSrt(cues)], { type: 'text/plain;charset=utf-8' }));
+    const url = URL.createObjectURL(
+      new Blob([serializeSrt(cues)], { type: 'text/plain;charset=utf-8' }),
+    );
     const a = document.createElement('a');
     a.href = url;
     a.download = 'captions.srt';
@@ -326,11 +343,22 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
     const cur = stream?.[f.key] ?? f.default;
     const id = `captions-style-${f.key}`;
     if (f.type === 'bool') {
-      return <input type="checkbox" data-testid={id} checked={cur === true} onChange={(e) => setStyle(f.key, e.target.checked)} />;
+      return (
+        <input
+          type="checkbox"
+          data-testid={id}
+          checked={cur === true}
+          onChange={(e) => setStyle(f.key, e.target.checked)}
+        />
+      );
     }
     if (f.type === 'enum') {
       return (
-        <select data-testid={id} value={typeof cur === 'string' ? cur : ''} onChange={(e) => setStyle(f.key, e.target.value)}>
+        <select
+          data-testid={id}
+          value={typeof cur === 'string' ? cur : ''}
+          onChange={(e) => setStyle(f.key, e.target.value)}
+        >
           {(f.options ?? []).map((o) => (
             <option key={o} value={o}>
               {o}
@@ -351,12 +379,21 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
           onChange={(e) => {
             const v = e.target.value;
             const n = Number(v);
-            if (v !== '' && Number.isFinite(n)) setStyle(f.key, Math.min(f.max ?? n, Math.max(f.min ?? n, n)));
+            if (v !== '' && Number.isFinite(n))
+              setStyle(f.key, Math.min(f.max ?? n, Math.max(f.min ?? n, n)));
           }}
         />
       );
     }
-    return <input type="text" dir="auto" data-testid={id} value={typeof cur === 'string' ? cur : ''} onChange={(e) => setStyle(f.key, e.target.value)} />;
+    return (
+      <input
+        type="text"
+        dir="auto"
+        data-testid={id}
+        value={typeof cur === 'string' ? cur : ''}
+        onChange={(e) => setStyle(f.key, e.target.value)}
+      />
+    );
   };
 
   const grid: CSSProperties = {
@@ -367,8 +404,15 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
   };
 
   return (
-    <section className="panel panel--captions" data-testid="captions-panel" style={{ overflow: 'auto', ...props.style }}>
-      <div className="panel__title" style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+    <section
+      className="panel panel--captions"
+      data-testid="captions-panel"
+      style={{ overflow: 'auto', ...props.style }}
+    >
+      <div
+        className="panel__title"
+        style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}
+      >
         <span>{t('captions.title', 'Captions')}</span>
         {caps.length > 1 && (
           <select
@@ -376,7 +420,11 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
             aria-label={t('captions.stream', 'Caption track')}
             value={streamIdx}
             onChange={(e) => {
-              if (dirty && !confirmFn(t('captions.confirmSwitch', 'Discard the unsaved caption edits?'))) return;
+              if (
+                dirty &&
+                !confirmFn(t('captions.confirmSwitch', 'Discard the unsaved caption edits?'))
+              )
+                return;
               appliedPath.current = '';
               setStreamIdx(Number(e.target.value));
             }}
@@ -386,14 +434,29 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
             ))}
           </select>
         )}
-        <button type="button" data-testid="captions-import" onClick={() => fileRef.current?.click()}>
+        <button
+          type="button"
+          data-testid="captions-import"
+          onClick={() => fileRef.current?.click()}
+        >
           {t('captions.import', 'Import SRT')}
         </button>
-        <input ref={fileRef} type="file" accept=".srt,text/plain" hidden data-testid="captions-import-input" onChange={onImport} />
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".srt,text/plain"
+          hidden
+          data-testid="captions-import-input"
+          onChange={onImport}
+        />
         <button type="button" data-testid="captions-export" onClick={onExport}>
           {t('captions.export', 'Export SRT')}
         </button>
-        <button type="button" data-testid="captions-add" onClick={() => run((c) => addCue(c, sel ?? undefined))}>
+        <button
+          type="button"
+          data-testid="captions-add"
+          onClick={() => run((c) => addCue(c, sel ?? undefined))}
+        >
           {t('captions.add', 'Add cue')}
         </button>
         <button
@@ -412,17 +475,32 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
           {t('captions.apply', 'Apply')}
         </button>
         {status && (
-          <span data-testid="captions-status" role="status" style={{ color: status.kind === 'error' ? '#d33' : undefined }}>
+          <span
+            data-testid="captions-status"
+            role="status"
+            style={{ color: status.kind === 'error' ? '#d33' : undefined }}
+          >
             {status.text}
           </span>
         )}
       </div>
 
-      {legacy && <div data-testid="captions-legacy">{t('captions.legacy', 'Unsupported captions format')}</div>}
-      {!stream && !legacy && <div data-testid="captions-nostream">{t('captions.noStream', 'No caption track in this project yet')}</div>}
+      {legacy && (
+        <div data-testid="captions-legacy">
+          {t('captions.legacy', 'Unsupported captions format')}
+        </div>
+      )}
+      {!stream && !legacy && (
+        <div data-testid="captions-nostream">
+          {t('captions.noStream', 'No caption track in this project yet')}
+        </div>
+      )}
 
       {fields.length > 0 && stream && (
-        <div data-testid="captions-style" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: 4 }}>
+        <div
+          data-testid="captions-style"
+          style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: 4 }}
+        >
           {fields.map((f) => (
             <label key={f.key}>
               {(lang === 'ar' ? f.label_ar : f.label_en) ?? f.key} {control(f)}
@@ -434,19 +512,40 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
       <div
         data-testid="captions-preview"
         dir={rtl ? 'rtl' : 'ltr'}
-        style={{ padding: 8, textAlign: 'center', fontSize: size, background: '#000', color, minHeight: 40 }}
+        style={{
+          padding: 8,
+          textAlign: 'center',
+          fontSize: size,
+          background: '#000',
+          color,
+          minHeight: 40,
+        }}
       >
         {tokens.map(([w, hl], i) => (
-          <span key={i} data-hl={hl ? '1' : '0'} style={{ color: hl ? hlColor : color, fontWeight: hl ? 700 : 400 }}>
+          <span
+            key={i}
+            data-hl={hl ? '1' : '0'}
+            style={{ color: hl ? hlColor : color, fontWeight: hl ? 700 : 400 }}
+          >
             {i > 0 ? ' ' : ''}
             {w}
           </span>
         ))}
       </div>
       {selCue && (
-        <div data-testid="captions-chips" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', padding: 4 }} title={t('captions.highlight', 'Highlight words')}>
+        <div
+          data-testid="captions-chips"
+          style={{ display: 'flex', gap: 4, flexWrap: 'wrap', padding: 4 }}
+          title={t('captions.highlight', 'Highlight words')}
+        >
           {parseMarkup(selCue.text).map(([w, hl], i) => (
-            <button key={i} type="button" data-testid={`captions-chip-${i}`} aria-pressed={hl} onClick={() => patch(selCue.id, { text: toggleHighlight(selCue.text, i) })}>
+            <button
+              key={i}
+              type="button"
+              data-testid={`captions-chip-${i}`}
+              aria-pressed={hl}
+              onClick={() => patch(selCue.id, { text: toggleHighlight(selCue.text, i) })}
+            >
               {w}
             </button>
           ))}
@@ -457,10 +556,34 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
         {cues.map((c, i) => {
           const own = cueIssues.filter((x) => x.cue === c.id || x.other === c.id);
           return (
-            <div key={c.id} data-testid={`captions-row-${i}`} data-id={c.id} style={{ ...grid, background: c.id === selCue?.id ? 'var(--color-accent-soft)' : undefined }}>
-              <input type="checkbox" data-testid={`captions-check-${i}`} aria-label={t('captions.select', 'Select')} checked={checked.has(c.id)} onChange={() => toggleCheck(c.id)} />
-              <TimeField testId={`captions-start-${i}`} label={t('captions.start', 'Start')} value={c.start} onCommit={(v) => patch(c.id, { start: v })} />
-              <TimeField testId={`captions-end-${i}`} label={t('captions.end', 'End')} value={c.end} onCommit={(v) => patch(c.id, { end: v })} />
+            <div
+              key={c.id}
+              data-testid={`captions-row-${i}`}
+              data-id={c.id}
+              style={{
+                ...grid,
+                background: c.id === selCue?.id ? 'var(--color-accent-soft)' : undefined,
+              }}
+            >
+              <input
+                type="checkbox"
+                data-testid={`captions-check-${i}`}
+                aria-label={t('captions.select', 'Select')}
+                checked={checked.has(c.id)}
+                onChange={() => toggleCheck(c.id)}
+              />
+              <TimeField
+                testId={`captions-start-${i}`}
+                label={t('captions.start', 'Start')}
+                value={c.start}
+                onCommit={(v) => patch(c.id, { start: v })}
+              />
+              <TimeField
+                testId={`captions-end-${i}`}
+                label={t('captions.end', 'End')}
+                value={c.end}
+                onCommit={(v) => patch(c.id, { end: v })}
+              />
               <input
                 dir="auto"
                 data-testid={`captions-text-${i}`}
@@ -472,7 +595,11 @@ export function CaptionsPanel(props: CaptionsPanelProps = {}) {
                 onChange={(e) => patch(c.id, { text: e.target.value })}
               />
               <span>
-                <button type="button" data-testid={`captions-split-${i}`} onClick={() => run((x) => splitCue(x, c.id))}>
+                <button
+                  type="button"
+                  data-testid={`captions-split-${i}`}
+                  onClick={() => run((x) => splitCue(x, c.id))}
+                >
                   {t('captions.split', 'Split')}
                 </button>
                 <button

@@ -268,6 +268,11 @@ export interface ProjectMethods {
   writeRecovery: { params: { project: ProjectData }; result: { savedAt: number } };
   applyRecovery: { params: void; result: SaveResult };
   discardRecovery: { params: void; result: { discarded: boolean } };
+  /** Writes a .srt under <folder>/captions/ (main/project/textFile.ts); `path` is absolute or folder-relative. */
+  writeTextFile: {
+    params: { folder: string; path: string; text: string };
+    result: { path: string };
+  };
 }
 export type ProjectMethodName = keyof ProjectMethods;
 
@@ -285,6 +290,7 @@ export const PROJECT_METHODS = [
   'writeRecovery',
   'applyRecovery',
   'discardRecovery',
+  'writeTextFile',
 ] as const satisfies readonly ProjectMethodName[];
 
 export function isProjectMethod(value: unknown): value is ProjectMethodName {

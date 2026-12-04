@@ -18,6 +18,7 @@ import { createPlaybackClock } from '../preview/playbackClock';
 import { Timeline } from '../timeline/Timeline';
 import { isTimelineEnabled } from '../timeline/timelineItems';
 import { CaptionsPanel, isCaptionsEnabled } from '../captions/CaptionsPanel';
+import { captionsIo, loadCaptionsManifest } from '../captions/captionsIo';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -120,7 +121,13 @@ export function App() {
         ) : (
           <TimelinePanel style={{ height: timeline }} />
         )}
-        {captionsOn && <CaptionsPanel style={{ height: 280 }} />}
+        {captionsOn && (
+          <CaptionsPanel
+            io={captionsIo}
+            loadManifest={loadCaptionsManifest}
+            style={{ height: 280 }}
+          />
+        )}
       </div>
     </div>
   );

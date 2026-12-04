@@ -47,7 +47,10 @@ const err = (code: string, message: string, extra: Partial<SrtIssue> = {}): SrtI
 });
 
 export function parseSrt(input: string): ParseResult {
-  const raw = input.replace(/\ufeff/g, '').replace(/\r\n?/g, '\n').trim();
+  const raw = input
+    .replace(/\ufeff/g, '')
+    .replace(/\r\n?/g, '\n')
+    .trim();
   const lines = raw === '' ? [] : raw.split('\n');
   const tis: number[] = [];
   lines.forEach((l, i) => {
@@ -76,9 +79,7 @@ export function parseSrt(input: string): ParseResult {
     }
   });
   if (!tis.length && raw !== '') {
-    issues.push(
-      err('no-cues', 'No cues found: expected lines like HH:MM:SS,mmm --> HH:MM:SS,mmm'),
-    );
+    issues.push(err('no-cues', 'No cues found: expected lines like HH:MM:SS,mmm --> HH:MM:SS,mmm'));
   }
   const cues: Cue[] = [];
   tis.forEach((ti, n) => {
@@ -173,7 +174,9 @@ export function validateCues(cues: readonly Cue[]): SrtIssue[] {
     if (top && ms(c.start) < ms(top.end)) {
       const a = cues.indexOf(top) + 1;
       const b = cues.indexOf(c) + 1;
-      out.push(err('overlap', `Cue #${b} starts before cue #${a} ends`, { cue: c.id, other: top.id }));
+      out.push(
+        err('overlap', `Cue #${b} starts before cue #${a} ends`, { cue: c.id, other: top.id }),
+      );
     }
     if (!top || ms(c.end) > ms(top.end)) top = c;
   }
@@ -211,7 +214,12 @@ export function splitCue(cues: readonly Cue[], id: string, at?: number): EditRes
   const k = Math.round((toks.length * (t - c.start)) / (c.end - c.start));
   if (k < 1 || k >= toks.length) return { cues: [...cues], error: 'split-text' };
   const first: Cue = { ...c, end: t, text: serializeMarkup(toks.slice(0, k)) };
-  const second: Cue = { id: newCueId(), start: t, end: c.end, text: serializeMarkup(toks.slice(k)) };
+  const second: Cue = {
+    id: newCueId(),
+    start: t,
+    end: c.end,
+    text: serializeMarkup(toks.slice(k)),
+  };
   return { cues: [...cues.slice(0, i), first, second, ...cues.slice(i + 1)], id: second.id };
 }
 
