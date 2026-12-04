@@ -77,6 +77,12 @@ def _selftest_p21(rec, quiet, feed, A, tmp):
     run_p21(rec)
 
 
+@selftest_check("P23A: frozen-mode path resolution")
+def _selftest_p23a(rec, quiet, feed, A, tmp):
+    from mt.engine.frozen_selftest import run_p23a
+    run_p23a(rec)
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc

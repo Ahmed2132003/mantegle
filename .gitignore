@@ -15,3 +15,5 @@ handoff/
 desktop/node_modules/
 desktop/dist/
 desktop/out/
+/dist/
+/build/
