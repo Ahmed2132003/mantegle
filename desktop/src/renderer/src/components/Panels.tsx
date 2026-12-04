@@ -4,6 +4,14 @@ import type { SidecarLogEntry } from '../../../shared/ipc';
 import { useTranslation } from 'react-i18next';
 import { setLanguage } from '../i18n';
 import type { AppLanguage } from '../i18n';
+import { MediaBin } from '../../media/MediaBin';
+import { TemplateGallery } from '../../templates/TemplateGallery';
+import { FormRenderer } from '../../forms/FormRenderer';
+import { createFormStore } from '../../forms/formStore';
+import { projectStore } from '../../store';
+
+/** App-wide template/form state; it edits the open project's job through the P14 command stack. */
+const formStore = createFormStore({ project: projectStore, rpc: () => window.mantegle?.rpc });
 
 interface PanelProps {
   testId: string;
@@ -113,7 +121,10 @@ export function MediaPanel({ style }: { style?: CSSProperties }) {
       hint={t('panel.mediaHint')}
       className="panel--side"
       style={style}
-    />
+    >
+      <MediaBin />
+      <TemplateGallery store={formStore} />
+    </Panel>
   );
 }
 
@@ -139,6 +150,7 @@ export function InspectorPanel({ style }: { style?: CSSProperties }) {
       className="panel--side"
       style={style}
     >
+      <FormRenderer store={formStore} />
       <LogsPanel />
     </Panel>
   );

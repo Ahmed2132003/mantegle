@@ -10,6 +10,11 @@ cancelled and awaited, exit code 0.
 - Event (async, never has `id`): `{"event": "progress|log|warning|error|done|state", "jobId": "j1", ...}`. Progress/log/warning/
   error/done carry the engine fields (`mt.engine.events`: pct, t_out, fps, eta, message, code, output, ts). `state` is
   `{"state": "running|done|error|cancelled"}` and is always the LAST event of a job.
+- Media progress event (additive, protocol_version stays 1): while `make_proxy`, `thumbnails` or `waveform` run, the sidecar emits
+  `{"event": "progress", "requestId": 7, "method": "make_proxy", "pct": 41.2, "progressId": "pg3"}` (no `jobId`). `requestId` is the
+  `id` of the request, `pct` is 0..100, and `progressId` echoes the optional string param `progressId` (omitted when none was sent),
+  so a client that does not choose request ids can match events to its calls. The response is unchanged and always follows the
+  last progress event; a cached result produces no events.
 - Protocol errors: `PARSE_ERROR` (id null), `INVALID_REQUEST`, `INVALID_PARAMS`, `METHOD_NOT_FOUND`, `DUPLICATE_ID` (same id still
   in flight), `INVALID_ARGUMENT`, `INTERNAL` (details.traceback is a string inside the JSON). Engine errors keep their `EngineError.code`.
 
@@ -21,10 +26,11 @@ cancelled and awaited, exit code 0.
 | get_manifest | `template_id` | manifest dict |
 | get_schema | `template_id?` (int, `"job"`, `"saved_template"`) | `{template_id, schema}` |
 | validate | `job` (object or path) | `{valid, issues: [...]}` |
+| migrate_job | `job` (object) | `{job, from_version, to_version, migrated}` |
 | probe | `path`, `cache_dir?` | `{w,h,fps,fps_num,fps_den,duration,audio}` |
-| make_proxy | `src`, `height=540`, `cache_dir?` | media service result |
-| thumbnails | `src`, `n`, `height=90`, `cache_dir?` | media service result |
-| waveform | `src`, `buckets=800`, `cache_dir?` | media service result |
+| make_proxy | `src`, `height=540`, `cache_dir?`, `progressId?` | media service result |
+| thumbnails | `src`, `n`, `height=90`, `cache_dir?`, `progressId?` | media service result |
+| waveform | `src`, `buckets=800`, `cache_dir?`, `progressId?` | media service result |
 | export_timeline | `job`, `cache_dir?` | timeline dict |
 | render_still | `job`, `t`, `out_path`, `cache_dir?` | `{path}` |
 | render_preview | `job`, `t0`, `t1`, `scale`, `cache_dir?` | preview dict |
@@ -33,9 +39,26 @@ cancelled and awaited, exit code 0.
 | list_models | `cache_dir?` | `{models: [{name, size_mb, installed, path\|null}], models_dir, ai_installed}` |
 | download_model | `model` (tiny\|base\|small\|medium), `cache_dir?` | `{model, path, size_mb, installed, already_installed}` |
 | transcribe | `media`, `language=auto\|ar\|en`, `model=base`, `device=auto\|cpu\|cuda`, `word_timestamps=true`, `initial_prompt?`, `out_dir?`, `cache_dir?` | `{words_path, srt_path, language, duration, model, n_words}` |
+| get_saved_template | `path` | `{template, manifest, issues}` |
+| save_template | `name`, `template`, `overwrite?` | `{path, status, issues}` |
+| list_fonts | - | `{fonts: [{name, file, path}]}` |
 
 `cache_dir` defaults to a temp folder created once per server and removed at shutdown. `render_still` without `cache_dir` is
 uncached (old behaviour). `job` is a job object or a path to a `*_job.json`.
+
+## Saved styles and fonts (added in P16, protocol_version stays 1)
+Saved styles are the `templates/*.json` files that `mt.ask.maybe_save_template` writes and `list_templates(include_saved)` lists.
+- `get_saved_template {path}`: `path` is the `path` of a saved `list_templates` entry. It must be an absolute `*.json` file directly
+  inside the templates folder; anything else (other folders, `..`, symlinks that leave the folder, relative paths) is
+  `INVALID_ARGUMENT`. Result `{template, manifest, issues}`: the parsed dict, `derive_saved_manifest(template)` and the
+  `validate_saved_template` issues (all warnings). Errors: `TEMPLATE_NOT_FOUND`, `TEMPLATE_UNREADABLE` (I/O error, bad JSON, not an object).
+- `save_template {name, template, overwrite?}`: writes `templates/<safe name>.json`. `safe name` is `name` with every character that is
+  not a letter, digit, underscore, hyphen or space removed and the rest trimmed, or `template` when nothing is left (the rule of
+  `maybe_save_template`). `name` must be a non-empty string and `template` an object (else `INVALID_ARGUMENT`). An existing file is
+  refused with `TEMPLATE_EXISTS` (details `{path, name}`) unless `overwrite` is `true`. Schema findings never block the save: result
+  `{path, status: "ok" | "warning" | "invalid", issues}`. I/O failures are `TEMPLATE_WRITE_FAILED`.
+- `list_fonts`: `{fonts: [{name, file, path}]}` for the font files in the `fonts` folder (`mt.fonts.list_local_fonts`, same order);
+  `name` is the file stem. System fonts are not listed; a font field also accepts a font name or a path.
 
 ## Lifecycle
 Renders run one at a time on a single worker (FIFO). `render_still`/`render_preview` take the same engine lock, so they wait
@@ -90,3 +113,11 @@ is the typed client (types live in `desktop/src/shared/ipc.ts`, one entry per me
   10 s of stable uptime); an intentional stop (EOF on stdin, kill after 2 s) never restarts.
 - stderr and manager messages go to a bounded log ring (500 entries). The renderer sees only `window.mantegle`
   (`rpc.invoke` over a fixed allowlist, `onEvent`, `onLog`, `getLogs`).
+
+## migrate_job (P14, additive: protocol_version stays 1)
+`migrate_job {job}` runs `mt.engine.schema.migrate` on a copy of the job object and answers
+`{job, from_version, to_version, migrated}` (`migrated` = the version changed). A job already at the current
+`schema_version` comes back as it is; a NEWER `schema_version` is never downgraded and comes back unchanged
+(`from_version == to_version`). A non-object `job` is `INVALID_ARGUMENT`.
+The desktop main process calls it when it opens an `.mtproj` whose job is older than the supported version. With the sidecar
+not running, the project opens unchanged with the warning `JOB_MIGRATION_PENDING:<version>`.

@@ -6,6 +6,8 @@ export const IPC_CHANNELS = {
   sidecarEvent: 'mantegle:sidecar:event',
   sidecarLog: 'mantegle:sidecar:log',
   sidecarLogs: 'mantegle:sidecar:logs',
+  projectInvoke: 'mantegle:project:invoke',
+  menuCommand: 'mantegle:menu:command',
 } as const;
 
 /** protocol_version this client speaks (docs/RPC.md). */
@@ -37,6 +39,10 @@ export interface RpcMethods {
     result: { template_id: number | string; schema: unknown };
   };
   validate: { params: { job: Job }; result: { valid: boolean; issues: unknown[] } };
+  migrate_job: {
+    params: { job: Obj };
+    result: { job: Obj; from_version: number; to_version: number; migrated: boolean };
+  };
   probe: {
     params: { path: string } & Cache;
     result: {
@@ -49,9 +55,19 @@ export interface RpcMethods {
       audio: unknown;
     };
   };
-  make_proxy: { params: { src: string; height?: number } & Cache; result: Obj };
-  thumbnails: { params: { src: string; n: number; height?: number } & Cache; result: Obj };
-  waveform: { params: { src: string; buckets?: number } & Cache; result: Obj };
+  /** `progressId` (optional) is echoed in the {event:'progress'} events of the call (docs/RPC.md). */
+  make_proxy: {
+    params: { src: string; height?: number; progressId?: string } & Cache;
+    result: Obj;
+  };
+  thumbnails: {
+    params: { src: string; n: number; height?: number; progressId?: string } & Cache;
+    result: Obj;
+  };
+  waveform: {
+    params: { src: string; buckets?: number; progressId?: string } & Cache;
+    result: Obj;
+  };
   export_timeline: { params: { job: Job } & Cache; result: Obj };
   render_still: {
     params: { job: Job; t: number; out_path: string } & Cache;
@@ -69,6 +85,15 @@ export interface RpcMethods {
     params: { jobId: string };
     result: { jobId: string; state: string; cancelled: boolean };
   };
+  get_saved_template: {
+    params: { path: string };
+    result: { template: Obj; manifest: Obj; issues: unknown[] };
+  };
+  save_template: {
+    params: { name: string; template: Obj; overwrite?: boolean };
+    result: { path: string; status: string; issues: unknown[] };
+  };
+  list_fonts: { params: void; result: { fonts: unknown[] } };
 }
 export type RpcMethodName = keyof RpcMethods;
 
@@ -79,6 +104,7 @@ export const RPC_METHODS = [
   'get_manifest',
   'get_schema',
   'validate',
+  'migrate_job',
   'probe',
   'make_proxy',
   'thumbnails',
@@ -88,6 +114,9 @@ export const RPC_METHODS = [
   'render_preview',
   'render',
   'cancel',
+  'get_saved_template',
+  'save_template',
+  'list_fonts',
 ] as const satisfies readonly RpcMethodName[];
 
 export function isRpcMethod(value: unknown): value is RpcMethodName {
@@ -141,8 +170,170 @@ export interface MantegleApi {
   getLogs(): Promise<SidecarLogEntry[]>;
 }
 
+/** .mtproj project.json format version (bump together with a step in main/project/format.ts). */
+export const PROJECT_FORMAT_VERSION = 1;
+/** Job schema_version this client can open; mirrors mt.engine.schema.SCHEMA_VERSION. */
+export const ENGINE_SCHEMA_VERSION = 1;
+
+/** `path` is relative to the .mtproj folder (posix separators, '' = none); `originalPath` is absolute (relink fallback). */
+export interface MediaEntry {
+  id: string;
+  path: string;
+  originalPath: string;
+}
+export interface ProjectData {
+  version: number;
+  job: Obj;
+  ui: Obj;
+  media: MediaEntry[];
+}
+export interface MediaStatus {
+  id: string;
+  status: 'ok' | 'missing';
+  resolved: string | null;
+}
+export interface OpenResult {
+  folder: string;
+  project: ProjectData;
+  media: MediaStatus[];
+  warnings: string[];
+  migrated: boolean;
+  /** Set when a snapshot newer than project.json exists; project.json stays untouched until it is applied. */
+  recovery?: RecoverySnapshot;
+}
+export interface SaveResult {
+  folder: string;
+  project: ProjectData;
+}
+/** An autosave snapshot written after project.json (see ProjectService.writeRecovery). */
+export interface RecoverySnapshot {
+  savedAt: number;
+  project: ProjectData;
+}
+export interface RecentProject {
+  path: string;
+  name: string;
+  openedAt: number;
+  exists: boolean;
+}
+
+/** Import preference: 'copy' puts a copy under <project>/media, 'link' references the original file in place. */
+export type ImportMode = 'copy' | 'link';
+export interface ImportSkip {
+  path: string;
+  code: 'DUPLICATE' | 'NOT_FOUND' | 'NOT_A_FILE' | 'COPY_FAILED';
+  message: string;
+  /** DUPLICATE: id of the entry that already holds this file. */
+  id?: string;
+}
+/** `project` already contains the new entries; `imported` lists their ids (ids derive from the source path). */
+export interface ImportResult {
+  project: ProjectData;
+  imported: string[];
+  skipped: ImportSkip[];
+}
+
+/** Generated cache of one removed media item: its source file and the asset files the renderer knows (main/project/cacheCleanup.ts). */
+export interface CacheCleanupItem {
+  source: string;
+  files: string[];
+}
+
+export function emptyProject(): ProjectData {
+  return {
+    version: PROJECT_FORMAT_VERSION,
+    job: { schema_version: ENGINE_SCHEMA_VERSION },
+    ui: {},
+    media: [],
+  };
+}
+
+/** Project IPC (separate channel from RPC). A null result = the user cancelled a dialog. */
+export interface ProjectMethods {
+  create: { params: { path?: string; project?: ProjectData }; result: OpenResult | null };
+  open: { params: { path?: string }; result: OpenResult | null };
+  save: { params: { project: ProjectData }; result: SaveResult };
+  saveAs: { params: { project: ProjectData; path?: string }; result: SaveResult | null };
+  recent: { params: void; result: RecentProject[] };
+  checkMedia: { params: { project: ProjectData }; result: MediaStatus[] };
+  relink: { params: { project: ProjectData; id: string; path: string }; result: ProjectData };
+  /** Native multi-file dialog; null = cancelled. */
+  pickMedia: { params: void; result: string[] | null };
+  importMedia: {
+    params: { project: ProjectData; paths: string[]; mode: ImportMode };
+    result: ImportResult;
+  };
+  /** Deletes the generated cache files of removed media from <project>/cache (never the media itself). */
+  cleanupCache: { params: { items: CacheCleanupItem[] }; result: { removed: number } };
+  writeRecovery: { params: { project: ProjectData }; result: { savedAt: number } };
+  applyRecovery: { params: void; result: SaveResult };
+  discardRecovery: { params: void; result: { discarded: boolean } };
+  /** Writes a .srt under <folder>/captions/ (main/project/textFile.ts); `path` is absolute or folder-relative. */
+  writeTextFile: {
+    params: { folder: string; path: string; text: string };
+    result: { path: string };
+  };
+}
+export type ProjectMethodName = keyof ProjectMethods;
+
+export const PROJECT_METHODS = [
+  'create',
+  'open',
+  'save',
+  'saveAs',
+  'recent',
+  'checkMedia',
+  'relink',
+  'pickMedia',
+  'importMedia',
+  'cleanupCache',
+  'writeRecovery',
+  'applyRecovery',
+  'discardRecovery',
+  'writeTextFile',
+] as const satisfies readonly ProjectMethodName[];
+
+export function isProjectMethod(value: unknown): value is ProjectMethodName {
+  return typeof value === 'string' && (PROJECT_METHODS as readonly string[]).includes(value);
+}
+
+/** Exposed by the preload script as `window.mantegleProject` (kept apart from `window.mantegle`). */
+export interface MantegleProjectApi {
+  invoke<M extends ProjectMethodName>(
+    method: M,
+    params?: ProjectMethods[M]['params'],
+  ): Promise<RpcOutcome<ProjectMethods[M]['result']>>;
+  /** Absolute path of a dropped File (sandboxed renderers have no File.path); absent outside Electron. */
+  pathForFile?(file: object): string;
+}
+
+/** File-menu commands: main (menu click) -> renderer, over IPC_CHANNELS.menuCommand. */
+export const MENU_COMMANDS = ['newProject', 'openProject', 'openRecent', 'save', 'saveAs'] as const;
+export type MenuCommandName = (typeof MENU_COMMANDS)[number];
+export interface MenuCommand {
+  command: MenuCommandName;
+  /** Only for openRecent. Open / Save As / New open their dialogs in the main process. */
+  path?: string;
+}
+export function isMenuCommand(value: unknown): value is MenuCommand {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as { command?: unknown; path?: unknown };
+  return (
+    typeof v.command === 'string' &&
+    (MENU_COMMANDS as readonly string[]).includes(v.command) &&
+    (v.path === undefined || typeof v.path === 'string')
+  );
+}
+
+/** Exposed by the preload script as `window.mantegleMenu`. */
+export interface MantegleMenuApi {
+  onCommand(listener: (command: MenuCommand) => void): () => void;
+}
+
 declare global {
   interface Window {
     mantegle?: MantegleApi;
+    mantegleProject?: MantegleProjectApi;
+    mantegleMenu?: MantegleMenuApi;
   }
 }

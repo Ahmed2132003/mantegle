@@ -67,6 +67,32 @@ def _job(p):
     return _eng().load_job(j)
 
 
+def _media_progress(srv, p, method):
+    """on_event hook for the slow media services: forwards engine progress as
+    {"event": "progress", "requestId": <request id>, "method": <name>, "pct": 0..100[, "progressId": <echo of params.progressId>]}.
+    Slow methods run on their own thread, so srv.local.rid is the id of the request being served."""
+    rid = getattr(srv.local, "rid", None)
+    pid = p.get("progressId")
+    pid = pid if isinstance(pid, str) and pid else None
+    last = [None]
+
+    def on_event(ev):
+        if not isinstance(ev, dict) or ev.get("type") != "progress":
+            return
+        pct = ev.get("pct")
+        if isinstance(pct, bool) or not isinstance(pct, (int, float)) or pct != pct:
+            return
+        pct = round(min(100.0, max(0.0, float(pct))), 1)
+        if pct == last[0]:
+            return
+        last[0] = pct
+        out = {"event": "progress", "requestId": rid, "method": method, "pct": pct}
+        if pid is not None:
+            out["progressId"] = pid
+        srv.emit(out)
+    return on_event
+
+
 class _Job:
     def __init__(self, jid, cfg, token):
         self.id, self.cfg, self.token, self.state = jid, cfg, token, "queued"
@@ -344,6 +370,19 @@ def _validate(srv, p):
     return {"valid": not [i for i in out if level(i) not in ("warning", "warn")], "issues": out}
 
 
+@rpc_method("migrate_job")
+def _migrate_job(srv, p):
+    """P14: mt.engine.schema.migrate on a copy of a job object (never downgrades; a newer schema_version is unchanged)."""
+    from mt.engine import schema as sc
+    job = p.get("job")
+    if not isinstance(job, dict):
+        raise _err("INVALID_ARGUMENT", "'job' must be a job object", {"param": "job"})
+    before = sc._version(job)
+    out = sc.migrate(job)
+    after = sc._version(out)
+    return {"job": out, "from_version": before, "to_version": after, "migrated": after != before}
+
+
 @rpc_method("probe", slow=True)
 def _probe(srv, p):
     from mt.engine import media
@@ -354,7 +393,8 @@ def _probe(srv, p):
 def _make_proxy(srv, p):
     from mt.engine import media
     h = p.get("height", 540)
-    return media.make_proxy(_need(p, "src", str), _int(h, "height"), cache_dir=srv.cache_dir(p))
+    return media.make_proxy(_need(p, "src", str), _int(h, "height"), cache_dir=srv.cache_dir(p),
+                            on_event=_media_progress(srv, p, "make_proxy"))
 
 
 @rpc_method("thumbnails", slow=True)
@@ -362,14 +402,15 @@ def _thumbnails(srv, p):
     from mt.engine import media
     h = p.get("height", 90)
     return media.thumbnails(_need(p, "src", str), _int(p.get("n"), "n"), cache_dir=srv.cache_dir(p),
-                            height=_int(h, "height"))
+                            height=_int(h, "height"), on_event=_media_progress(srv, p, "thumbnails"))
 
 
 @rpc_method("waveform", slow=True)
 def _waveform(srv, p):
     from mt.engine import media
     b = p.get("buckets", 800)
-    return media.waveform_peaks(_need(p, "src", str), _int(b, "buckets"), cache_dir=srv.cache_dir(p))
+    return media.waveform_peaks(_need(p, "src", str), _int(b, "buckets"), cache_dir=srv.cache_dir(p),
+                                on_event=_media_progress(srv, p, "waveform"))
 
 
 @rpc_method("export_timeline", slow=True)
@@ -431,6 +472,96 @@ def _transcribe(srv, p):
     keys = ("language", "model", "device", "word_timestamps", "initial_prompt", "out_dir")
     kw = {k: p[k] for k in keys if p.get(k) is not None}
     return srv.ai_call(lambda ev, tok: tr.transcribe(media, cache_dir=srv.cache_dir(p), on_event=ev, cancel=tok, **kw))
+
+
+# ---- saved styles and fonts (P16, additive; docs/RPC.md) ---------------------------------------------------------
+def _templates_dir():
+    from pathlib import Path
+    from mt import ask
+    return Path(ask.TEMPLATES_DIR)
+
+
+def _issue(i):
+    return i._asdict() if hasattr(i, "_asdict") else i
+
+
+def _saved_path(raw):
+    """A *.json file that lives directly inside the templates folder ('..' and symlinks are resolved before the check)."""
+    from pathlib import Path
+    base = _templates_dir().resolve()
+    try:
+        p = Path(raw).resolve()
+        absolute = Path(raw).is_absolute()
+    except (OSError, ValueError, RuntimeError) as e:
+        raise _err("INVALID_ARGUMENT", "'path' is not a valid path", {"param": "path"}) from e
+    if not absolute or p.parent != base or p.suffix.lower() != ".json":
+        raise _err("INVALID_ARGUMENT", "'path' must be a *.json file inside the templates folder", {"param": "path"})
+    return p
+
+
+@rpc_method("get_saved_template")
+def _get_saved_template(srv, p):
+    from mt.engine import manifest as mf
+    from mt.engine import schema as sc
+    path = _saved_path(_need(p, "path", str))
+    if not path.is_file():
+        raise _err("TEMPLATE_NOT_FOUND", f"no saved template '{path.name}'", {"path": str(path)})
+    try:
+        tpl = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise _err("TEMPLATE_UNREADABLE", f"cannot read '{path.name}': {e}", {"path": str(path)}) from e
+    if not isinstance(tpl, dict):
+        raise _err("TEMPLATE_UNREADABLE", f"'{path.name}' is not a JSON object", {"path": str(path)})
+    return {"template": tpl, "manifest": mf.derive_saved_manifest(tpl),
+            "issues": [_issue(i) for i in sc.validate_saved_template(tpl)]}
+
+
+@rpc_method("save_template")
+def _save_template(srv, p):
+    import re
+    from mt.engine import schema as sc
+    name = _need(p, "name", str)
+    tpl = p.get("template")
+    if not isinstance(tpl, dict):
+        raise _err("INVALID_ARGUMENT", "'template' must be a JSON object", {"param": "template"})
+    overwrite = p.get("overwrite", False)
+    if not isinstance(overwrite, bool):
+        raise _err("INVALID_ARGUMENT", "'overwrite' must be true or false", {"param": "overwrite"})
+    if not name:
+        raise _err("INVALID_ARGUMENT", "'name' must not be empty", {"param": "name"})
+    safe = re.sub(r"[^\w\- ]+", "", name, flags=re.UNICODE).strip() or "template"      # the rule of mt.ask.maybe_save_template
+    try:
+        data = json.dumps(tpl, ensure_ascii=False, indent=1)
+    except (TypeError, ValueError) as e:
+        raise _err("INVALID_ARGUMENT", f"'template' is not JSON-serialisable: {e}", {"param": "template"}) from e
+    issues = sc.validate_saved_template(tpl)            # findings are warnings: they never block a save
+    tdir = _templates_dir()
+    dest = tdir / f"{safe}.json"
+    try:
+        tdir.mkdir(exist_ok=True)
+        if overwrite:
+            tmp = tdir / f"{safe}.json.tmp"
+            tmp.write_text(data, encoding="utf-8")
+            os.replace(tmp, dest)
+        else:
+            with open(dest, "x", encoding="utf-8") as fh:
+                fh.write(data)
+    except FileExistsError as e:
+        raise _err("TEMPLATE_EXISTS", f"a saved template named '{safe}' already exists", {"path": str(dest), "name": safe}) from e
+    except OSError as e:
+        raise _err("TEMPLATE_WRITE_FAILED", str(e), {"path": str(dest)}) from e
+    return {"path": str(dest), "status": sc.template_status(issues), "issues": [_issue(i) for i in issues]}
+
+
+@rpc_method("list_fonts")
+def _list_fonts(srv, p):
+    from pathlib import Path
+    from mt import fonts
+    try:
+        paths = fonts.list_local_fonts()
+    except OSError:
+        paths = []
+    return {"fonts": [{"name": Path(f).stem, "file": Path(f).name, "path": str(f)} for f in paths]}
 
 
 # ---- entry point ------------------------------------------------------------------------------------------------

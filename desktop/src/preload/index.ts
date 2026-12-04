@@ -1,7 +1,13 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { IpcRendererEvent } from 'electron';
-import { IPC_CHANNELS, matchesEventFilter } from '../shared/ipc';
-import type { MantegleApi, SidecarEvent, SidecarLogEntry } from '../shared/ipc';
+import { IPC_CHANNELS, isMenuCommand, matchesEventFilter } from '../shared/ipc';
+import type {
+  MantegleApi,
+  MantegleMenuApi,
+  MantegleProjectApi,
+  SidecarEvent,
+  SidecarLogEntry,
+} from '../shared/ipc';
 
 // Subscription helper: the IpcRendererEvent is never handed to the renderer.
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
@@ -27,3 +33,20 @@ const api: MantegleApi = {
   getLogs: () => ipcRenderer.invoke(IPC_CHANNELS.sidecarLogs),
 };
 contextBridge.exposeInMainWorld('mantegle', api);
+
+// Project persistence: a second narrow surface (typed method allowlist enforced in the main process).
+const projectApi: MantegleProjectApi = {
+  invoke: (method, params) => ipcRenderer.invoke(IPC_CHANNELS.projectInvoke, method, params),
+  pathForFile: (file) =>
+    webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]),
+};
+contextBridge.exposeInMainWorld('mantegleProject', projectApi);
+
+// File-menu commands (main -> renderer). Only well-formed commands reach the renderer.
+const menuApi: MantegleMenuApi = {
+  onCommand: (listener) =>
+    subscribe<unknown>(IPC_CHANNELS.menuCommand, (value) => {
+      if (isMenuCommand(value)) listener(value);
+    }),
+};
+contextBridge.exposeInMainWorld('mantegleMenu', menuApi);

@@ -1,4 +1,6 @@
 ﻿import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PIL import Image
 from mt.templates.t4.scenes import SLOTS, _put
 from mt.templates.t4.scenes_reg import get_widget

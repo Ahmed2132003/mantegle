@@ -10,6 +10,15 @@ import {
   TimelinePanel,
 } from './components/Panels';
 import { Splitter, clamp } from './components/Splitter';
+import { RecoveryPrompt } from './components/RecoveryPrompt';
+import { handleMenuCommand, projectStore } from '../store';
+import { PreviewPanel as LivePreviewPanel } from '../preview/PreviewPanel';
+import { isLivePreviewEnabled } from '../preview/previewSupport';
+import { createPlaybackClock } from '../preview/playbackClock';
+import { Timeline } from '../timeline/Timeline';
+import { isTimelineEnabled } from '../timeline/timelineItems';
+import { CaptionsPanel, isCaptionsEnabled } from '../captions/CaptionsPanel';
+import { captionsIo, loadCaptionsManifest } from '../captions/captionsIo';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -38,6 +47,27 @@ export function App() {
   const { t } = useTranslation();
   const { w, h } = useViewport();
   const [sizes, setSizes] = useState<Sizes>({ left: 260, right: 280, timeline: 200 });
+  const [livePreview] = useState(isLivePreviewEnabled);
+  const [captionsOn] = useState(isCaptionsEnabled);
+  // Set only when the timeline is enabled; the live preview then shares this clock with it.
+  const [clock] = useState(() => (isTimelineEnabled() ? createPlaybackClock() : undefined));
+
+  // Project persistence: load the recent list and save any pending autosave when the window closes.
+  useEffect(() => {
+    void projectStore.getState().loadRecent();
+    const onClose = () => {
+      void projectStore.getState().flush();
+    };
+    window.addEventListener('beforeunload', onClose);
+    // File menu (main process) -> project store.
+    const offMenu = window.mantegleMenu?.onCommand((cmd) => {
+      void handleMenuCommand(projectStore, cmd);
+    });
+    return () => {
+      window.removeEventListener('beforeunload', onClose);
+      offMenu?.();
+    };
+  }, []);
 
   // Effective sizes are re-clamped on every render so a window resize never
   // leaves the preview or timeline below a usable size.
@@ -51,6 +81,7 @@ export function App() {
   return (
     <div className="shell" data-testid="app-shell">
       <MenuBar />
+      <RecoveryPrompt />
       <div className="shell__body">
         <div className="shell__top">
           <MediaPanel style={{ width: left }} />
@@ -63,7 +94,7 @@ export function App() {
             label={t('splitter.media')}
             onChange={set('left')}
           />
-          <PreviewPanel />
+          {livePreview ? <LivePreviewPanel clock={clock} /> : <PreviewPanel />}
           <Splitter
             testId="inspector-splitter"
             axis="col"
@@ -85,7 +116,18 @@ export function App() {
           label={t('splitter.timeline')}
           onChange={set('timeline')}
         />
-        <TimelinePanel style={{ height: timeline }} />
+        {clock ? (
+          <Timeline clock={clock} style={{ height: timeline }} />
+        ) : (
+          <TimelinePanel style={{ height: timeline }} />
+        )}
+        {captionsOn && (
+          <CaptionsPanel
+            io={captionsIo}
+            loadManifest={loadCaptionsManifest}
+            style={{ height: 280 }}
+          />
+        )}
       </div>
     </div>
   );
