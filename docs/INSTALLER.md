@@ -32,9 +32,8 @@ The installer is unsigned, so SmartScreen warns on first run. To sign later, set
 under `win:` in `desktop/electron-builder.yml`. Never commit certificates or passwords.
 
 ## Known limits
-- LGPL ffmpeg has no `libx264`, the engine's CPU encoder (open P23A item). With such a build the engine
-  smoke render is expected to fail, so `build_win.ps1` stops at the engine step and the installer smoke
-  would fail too. Resolve this before distribution.
+- Use an LGPL ffmpeg that has `h264_mf` or `libopenh264` (P23A). The engine picks libx264, then libopenh264, then h264_mf, so
+  CPU renders work without libx264. Set `MT_H264` to force one. Not yet exercised on Windows: build and smoke-test with such an ffmpeg.
 - Default Electron icon; no auto-update; Windows only.
 - The first build downloads electron-builder tools. If extracting them fails with a symbolic link error,
   enable Windows Developer Mode or use an elevated shell.
