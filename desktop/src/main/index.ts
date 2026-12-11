@@ -7,6 +7,7 @@ import { parseCleanupItems } from './project/cacheCleanup';
 import { ProjectError } from './project/format';
 import { sidecarMigrator } from './project/migrate';
 import { ProjectService } from './project/service';
+import { writeTextFile } from './project/textFile';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
 
 let sidecar: SidecarManager | null = null;
@@ -106,6 +107,8 @@ async function runProject(
       return service.applyRecovery();
     case 'discardRecovery':
       return service.discardRecovery();
+    case 'writeTextFile':
+      return writeTextFile(p);
   }
 }
 
