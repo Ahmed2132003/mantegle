@@ -447,9 +447,25 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
                f"eof_action=repeat:format=auto[tph]")
         cur = "tph"
     fc += f";[{cur}][2:v]overlay=0:0:format=auto,format=yuv420p[out]"
-    cmd += ["-filter_complex", fc, "-map", "[out]"]
+    _ex = cfg.get("_export")                  # P21: resolved export settings; absent = the legacy command, byte-identical
+    _lab = "[out]"
+    if _ex:
+        from mt.engine.export import post_filter
+        _pf = post_filter(_ex, (W, H), fps)
+        if _pf:
+            fc += f";[out]{_pf},format=yuv420p[outx]"
+            _lab = "[outx]"
+    cmd += ["-filter_complex", fc, "-map", _lab]
     if info["audio"]:
-        cmd += ["-map", "1:a:0", "-c:a", "aac", "-b:a", "192k"]
+        if _ex:
+            from mt.engine.export import audio_args
+            cmd += ["-map", "1:a:0"] + audio_args(_ex)
+        else:
+            cmd += ["-map", "1:a:0", "-c:a", "aac", "-b:a", "192k"]
+    if _ex:
+        from mt.engine.export import video_args
+        cmd += ["-t", f"{duration:.3f}"] + video_args(_ex, preview) + ["-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path]
+        return cmd
     cmd += ["-t", f"{duration:.3f}", "-c:v", "libx264",
             "-preset", "ultrafast" if preview else "veryfast",
             "-crf", "23" if preview else "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path]
@@ -530,7 +546,17 @@ def render(cfg):
             cfg["video_layers"] = (pre or []) + cards      # floating video cards last = on top
         if ctx is not None:
             ctx.check_cancel()
-        _render(cfg)
+        from mt.engine import export as _xp
+        if _xp.wanted(cfg):                              # P21: preset / encoder requested (otherwise nothing changes)
+            cfg["_export"] = _xp.resolve_export(cfg)
+        try:
+            _render(cfg)
+        except Exception as e:
+            _x = cfg.get("_export")
+            if not _x or not _x.get("hw") or type(e).__name__ == "RenderCancelled":
+                raise
+            cfg["_export"] = _xp.cpu_fallback(_x, f"hardware encode failed: {e}")       # encoder vanished after probing: retry once on CPU
+            _render(cfg)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

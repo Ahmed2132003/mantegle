@@ -71,6 +71,12 @@ def _selftest_p11(rec, quiet, feed, A, tmp):
     run_p11(rec)
 
 
+@selftest_check("P21: export presets, hardware-encoder probing, CPU fallback")
+def _selftest_p21(rec, quiet, feed, A, tmp):
+    from mt.engine.export_selftest import run_p21
+    run_p21(rec)
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc

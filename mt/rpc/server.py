@@ -418,12 +418,31 @@ def _render_preview(srv, p):
 
 @rpc_method("render")
 def _render(srv, p):
-    return srv.submit(_job(p))
+    job = _job(p)
+    if any(k in p for k in ("preset", "encoder", "best_quality", "export")):       # P21, all optional
+        from mt.engine import export as ex
+        job = ex.apply_options(job, p.get("preset"), p.get("encoder"), p.get("best_quality"), p.get("export"))
+    return srv.submit(job)
 
 
 @rpc_method("cancel")
 def _cancel(srv, p):
     return srv.cancel_job(_need(p, "jobId", str))
+
+
+@rpc_method("list_presets")
+def _list_presets(srv, p):
+    from mt.engine import export as ex
+    return ex.list_presets()
+
+
+@rpc_method("probe_encoders", slow=True)
+def _probe_encoders(srv, p):
+    from mt.engine import export as ex
+    refresh = p.get("refresh", False)
+    if not isinstance(refresh, bool):
+        raise _err("INVALID_ARGUMENT", "'refresh' must be true or false", {"param": "refresh"})
+    return ex.probe_encoders(refresh=refresh)
 
 
 # ---- saved styles and fonts (P16, additive; docs/RPC.md) ---------------------------------------------------------

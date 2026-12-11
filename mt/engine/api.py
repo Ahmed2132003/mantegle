@@ -87,7 +87,7 @@ def _run_render(cfg):
         raise EngineError("CANCELLED", "the render was cancelled", {}) from e
 
 
-def render_job(cfg, *, on_event=None, cancel=None):
+def render_job(cfg, *, on_event=None, cancel=None, preset=None, encoder=None, best_quality=False):
     """Render the video of a job dict exactly like the CLI; returns cfg['output'].
     on_event(event_dict): structured events (mt.engine.events). With on_event=None and cancel=None nothing is captured
     or emitted: identical to the old behaviour.
@@ -99,6 +99,9 @@ def render_job(cfg, *, on_event=None, cancel=None):
         if not isinstance(cfg, dict):
             raise EngineError("JOB_INVALID", "render_job expects a job dict", {"type": type(cfg).__name__})
         _require_media_tools()
+        if preset is not None or encoder is not None or best_quality:      # P21: export preset / encoder preference
+            from mt.engine import export as _xp
+            cfg = _xp.apply_options(cfg, preset, encoder, best_quality)
         if on_event is None and cancel is None:
             _guarded("RENDER_FAILED", _run_render, cfg)
         else:
