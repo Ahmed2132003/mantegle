@@ -3,7 +3,7 @@ from mt.common import get_template
 from mt.draw import Item, _img_ok, draw_item, load_image_sprite, make_text_sprite, resolve_pos
 from mt.fonts import _font_ok, _font_or_fallback, default_font, is_rtl_text
 from mt.common import FFMPEG, _WARNED, _hex0x, _require_ffmpeg, _vid_ok, _warn, probe
-from mt.captions import caption_streams, make_rich_sprite, parse_srt, stream_groups, t2_caption_items
+from mt.captions import caption_streams, make_rich_sprite, parse_srt, remap_srt_cues, stream_groups, t2_caption_items
 from mt.split import SPLIT_T, compute_splits, split_at, split_boxes
 from mt.anim import anim_state
 import os
@@ -204,7 +204,20 @@ def _load_job(path):
         raise ValueError(f"job file '{Path(path).name}' is not valid JSON ({e})")
 
 
-def build_items(cfg, duration):
+def build_items(cfg, duration, edl=None):
+    """P28B: the single entry where the EDL is applied to timing. With edl=None (no cfg["edl"], or edl.on false) this is exactly
+    the old build_items. With an Edl from render_edl the items are built from a remapped copy of cfg (timed keys, caption cues)
+    and the output duration is edl.out_duration, so every item is in OUTPUT time."""
+    if edl is None:
+        return _build_items(cfg, duration)
+    cfg2, tmp = _edl_cfg(cfg, edl)
+    try:
+        return _build_items(cfg2, edl.out_duration)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _build_items(cfg, duration):
     W, H = cfg["canvas"]
     box = cfg["video_box"]
     items = []
@@ -475,6 +488,86 @@ def render_edl(cfg, info):
     return None if edl is None else snap_to_frames(edl, info["fps"], info.get("duration"))
 
 
+def _srt_ts(t):
+    """P28B: seconds -> SRT timestamp (hh:mm:ss,mmm)."""
+    ms = int(round(max(0.0, float(t)) * 1000.0))
+    h, ms = divmod(ms, 3600000)
+    m, ms = divmod(ms, 60000)
+    s, ms = divmod(ms, 1000)
+    return "%02d:%02d:%02d,%03d" % (h, m, s, ms)
+
+
+def _srt_write(cues, path):
+    """P28B: write [(start, end, text)] as an SRT file (the shape mt.captions.parse_srt reads back)."""
+    lines = []
+    for i, c in enumerate(cues, 1):
+        lines += [str(i), "%s --> %s" % (_srt_ts(c[0]), _srt_ts(c[1])), str(c[2]), ""]
+    Path(path).write_text("\n".join(lines), encoding="utf-8")
+
+
+def _edl_cfg(cfg, edl):
+    """P28B: (a deep copy of cfg with the P27 remap applied, a temp folder to delete afterwards). The copy carries the timed keys
+    of its template remapped (mt.edl.remap_cfg_timing); every caption stream's cues are remapped and written to a temp SRT the
+    copy points at, so every reader of cfg["captions"] (build_items, the template caption hooks, the timeline export) sees
+    output times. The user's own SRT files are never touched. cfg["video_layers"] is left alone when render() already remapped
+    it (cfg["_edl_vl"]), so a layer window is never mapped twice."""
+    from mt.edl import remap_cfg_timing, remap_cues          # lazy, like the other mt.edl uses in this module
+    src = cfg
+    if cfg.get("_edl_vl"):
+        src = dict(cfg)
+        src["video_layers"] = []                             # already output times: keep it out of the second pass
+    out = remap_cfg_timing(edl, src)
+    if cfg.get("_edl_vl"):
+        out["video_layers"] = cfg.get("video_layers") or []
+    tmp = tempfile.mkdtemp(prefix="montage_edl_")
+    streams = out.get("captions")
+    if isinstance(streams, list):
+        for i, c in enumerate(streams):
+            if not isinstance(c, dict) or not c.get("srt"):
+                continue
+            try:
+                cues = parse_srt(c["srt"])
+            except (OSError, ValueError):
+                continue                                     # unreadable SRT: leave the stream as it was
+            p = os.path.join(tmp, "cap%d.srt" % i)
+            _srt_write(remap_cues(edl, cues), p)
+            c["srt"] = p
+    return out, tmp
+
+
+def _frame_at(video, t):
+    """P28B: the frame of `video` at source time t as an RGB PIL image (None when it cannot be read)."""
+    if not video or not os.path.isfile(str(video)) or not FFMPEG:
+        return None
+    fd, png = tempfile.mkstemp(suffix=".png")
+    os.close(fd)
+    try:
+        r = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", "%.3f" % max(0.0, float(t)),
+                            "-i", str(video), "-frames:v", "1", png], capture_output=True)
+        return Image.open(png).convert("RGB").copy() if r.returncode == 0 and os.path.getsize(png) > 0 else None
+    except Exception:
+        return None
+    finally:
+        try:
+            os.remove(png)
+        except OSError:
+            pass
+
+
+def _edl_video_layers(cfg):
+    """P28B: remap cfg["video_layers"] start/end to OUTPUT times, once, before the proxies are cut and before build_ffmpeg_cmd
+    reads their enable windows. Sets cfg["_edl_vl"] so build_items does not remap the same windows a second time."""
+    layers = cfg.get("video_layers") or []
+    if not layers or cfg.get("_edl_vl"):
+        return
+    from mt.edl import remap_cfg_timing
+    edl = render_edl(cfg, probe(cfg["video"]))
+    if edl is None:
+        return
+    cfg["video_layers"] = remap_cfg_timing(edl, {"video_layers": layers})["video_layers"]
+    cfg["_edl_vl"] = True
+
+
 def _atempo(sp):
     """',atempo=..' chain for a speed factor; every stage stays in 0.5..2.0 (accepted by every ffmpeg version). 1.0 -> ''."""
     stages, sp = [], float(sp)
@@ -601,6 +694,7 @@ def render(cfg):
         if ctx is not None:
             ctx.check_cancel()
         _require_ffmpeg()
+        _edl_video_layers(cfg)                                        # P28B: layer windows are output times before the proxies are cut
         if cfg["template_id"] == 3 and cfg.get("video_layers"):       # T3: video layers with place "side" become baked cards beside the frame
             from mt.templates.t3.layout import t3_split_side_video_layers
             cfg["video_layers"], cfg["_t3_side_vl"] = t3_split_side_video_layers(cfg)
@@ -640,7 +734,7 @@ def _render(cfg):
         ctx.out_duration = duration
 
     print("\nPreparing texts, captions and elements...")
-    items = build_items(cfg, info["duration"])
+    items = build_items(cfg, info["duration"], edl)      # P28B: every item is in output time
     print(f"   {len(items)} timeline items ready.")
 
     out_path = cfg["output"]
@@ -785,11 +879,18 @@ def _first_frame(video, size_hint=None):
 
 def render_still(cfg, out_png, t=0.5):
     """ONE png of the final composite at time t (default 0.5 s), in about a second - no video encoding.
-    Video = the first frame of cfg['video'] (mid-grey placeholder when there is no readable video)."""
+    Video = the frame of cfg['video'] at that moment (mid-grey placeholder when there is no readable video).
+    P28B: with an EDL on, t is an OUTPUT time - the frame shown is the source frame the EDL maps it to, and the items are the
+    remapped ones, so the still matches what the render produces at that instant."""
     cfg = preflight_cfg(cfg, need_video=False)
     cfg["template_id"] = get_template(cfg)["id"]
     cfg["_t3_still_t"] = t               # Template 3 layout: which layout state to preview
     cfg["_t2_still"] = True              # video cards are drawn as Items (first frame) in a still
+    info = probe(cfg["video"]) if cfg.get("video") and os.path.isfile(str(cfg["video"])) else None
+    edl = render_edl(cfg, info) if info else None           # P28B: the frame-snapped EDL the render would use
+    src_t = None
+    if edl is not None:
+        src_t = edl.out_to_src(min(float(t), max(0.0, edl.out_duration - 1e-6)))
     W, H = cfg["canvas"]
     tmp = tempfile.mkdtemp(prefix="montage_still_")
     try:
@@ -808,7 +909,8 @@ def render_still(cfg, out_png, t=0.5):
             img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
         box = cfg["video_box"]
         bw, bh = box["w"], box["h"]
-        frame = _first_frame(cfg.get("video")) or Image.new("RGB", (max(2, bw), max(2, bh)), (128, 128, 128))
+        frame = (_frame_at(cfg.get("video"), src_t) if src_t is not None else _first_frame(cfg.get("video"))) \
+            or Image.new("RGB", (max(2, bw), max(2, bh)), (128, 128, 128))
         if cfg.get("template_id") == 5 and cfg.get("_t4_blur"):                # Template 4 blur backdrop: blurred cover copy of the frame
             from mt.templates.t4.base import t4_blur_still
             img = t4_blur_still(frame, W, H, cfg["_t4_blur"])
@@ -824,13 +926,13 @@ def render_still(cfg, out_png, t=0.5):
             img.paste(fr, (box["x"] + (bw - fr.width) // 2, box["y"] + (bh - fr.height) // 2))
         if cfg.get("_t2_fg"):
             img.alpha_composite(Image.open(cfg["_t2_fg"]).convert("RGBA"))
-        info = probe(cfg["video"]) if cfg.get("video") and os.path.isfile(str(cfg["video"])) else None
         ph = cfg.get("_t2_playhead")
         if ph:
-            frac = max(0.0, min(1.0, t / float(info["duration"] if info else 5.0)))
+            out_dur = edl.out_duration if edl is not None else (info["duration"] if info else 5.0)
+            frac = max(0.0, min(1.0, t / float(out_dur or 5.0)))
             sp = Image.open(ph["path"]).convert("RGBA")
             img.alpha_composite(sp, (int(ph["cx0"] + (ph["cx1"] - ph["cx0"]) * frac - sp.width / 2.0), ph["y"]))
-        items = build_items(cfg, info["duration"] if info else 5.0)
+        items = build_items(cfg, info["duration"] if info else 5.0, edl)      # P28B: items in output time
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         for it in items:
             if it.start <= t < it.end:
