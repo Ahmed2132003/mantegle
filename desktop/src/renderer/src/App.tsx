@@ -12,6 +12,8 @@ import {
 import { Splitter, clamp } from './components/Splitter';
 import { RecoveryPrompt } from './components/RecoveryPrompt';
 import { handleMenuCommand, projectStore } from '../store';
+import { PreviewPanel as LivePreviewPanel } from '../preview/PreviewPanel';
+import { isLivePreviewEnabled } from '../preview/previewSupport';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -40,6 +42,7 @@ export function App() {
   const { t } = useTranslation();
   const { w, h } = useViewport();
   const [sizes, setSizes] = useState<Sizes>({ left: 260, right: 280, timeline: 200 });
+  const [livePreview] = useState(isLivePreviewEnabled);
 
   // Project persistence: load the recent list and save any pending autosave when the window closes.
   useEffect(() => {
@@ -83,7 +86,7 @@ export function App() {
             label={t('splitter.media')}
             onChange={set('left')}
           />
-          <PreviewPanel />
+          {livePreview ? <LivePreviewPanel /> : <PreviewPanel />}
           <Splitter
             testId="inspector-splitter"
             axis="col"
