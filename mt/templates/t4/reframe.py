@@ -89,6 +89,11 @@ def _g(v):
     return "%.6g" % v
 
 
+def _f(v):
+    """A focus value for an ffmpeg expression: a plain number is formatted, a tracked path expression passes through."""
+    return v if isinstance(v, str) else _g(v)
+
+
 def t4_reframe_u_expr(plan):
     """ffmpeg expression in t = t4_split_u(plan, t): p = clip(min((t - t0) / wipe, (t1 - t) / wipe), 0, 1); u = 1 - (1 - p)^3.
     Uses the plan's frame-snapped t0 / t1, the same numbers as the seam Items and the baked clip -> frame-exact."""
@@ -102,11 +107,33 @@ def _axis(C, focus, target, u, big, base):
     The picture's crop offset is the centre crop at u = 0 and puts the face (focus * big) on `target`, clamped to the picture, at u = 1;
     the overlay position is base - offset."""
     ctr = "(%s-%d)/2" % (big, C)
-    goal = "max(0,min(%s-%d,%s*%s-%s))" % (big, C, _g(focus), big, _g(target))
+    goal = "max(0,min(%s-%d,%s*%s-%s))" % (big, C, _f(focus), big, _g(target))
     return "'%d-(%s+%s*(%s-%s))'" % (base, ctr, u, goal, ctr)
 
 
-def t4_reframe_filter(plan, rc, vw, vh, rect, bx=0, by=0):
+def t4_focus_exprs(rc, edl=None):
+    """focus_x / focus_y for the filter: the static numbers, or - when cfg has a tracked path (P31) - one piecewise-linear
+    ffmpeg expression per axis, remapped onto OUTPUT time through the EDL so the path still follows the face when the clip is
+    cut. Falls back to the static numbers when the path is empty or every keyframe was cut away. Never raises."""
+    try:
+        raw = rc.get("path")
+        if not raw:
+            return (rc["focus_x"], rc["focus_y"])
+        from mt.ai import reframe_track as RT
+        keys = RT.path_keyframes(raw)
+        if edl is not None:
+            keys = RT.remap_keyframes(keys, edl)
+        if not keys:
+            return (rc["focus_x"], rc["focus_y"])
+        cap = rc.get("max_expr_len", RT.MAX_EXPR_LEN)
+        fx, _ = RT.focus_expr(keys, "x", cap)
+        fy, _ = RT.focus_expr(keys, "y", cap)
+        return (fx, fy)
+    except Exception:
+        return (rc["focus_x"], rc["focus_y"])
+
+
+def t4_reframe_filter(plan, rc, vw, vh, rect, bx=0, by=0, edl=None):
     """-> (vf, ox, oy): vf = eased zoom of the [r0] stream (same cover size as the plain fill while u = 0), ox / oy = the overlay position
     expressions (strings with their own quotes) that shift the zoomed picture so the face reaches the visible rectangle's centre."""
     W, H = int(plan["W"]), int(plan["H"])
@@ -116,8 +143,9 @@ def t4_reframe_filter(plan, rc, vw, vh, rect, bx=0, by=0):
     sw = "max(%d,ceil(%s*%s/2)*2)" % (W, _g(vw * S), z)
     sh = "max(%d,ceil(%s*%s/2)*2)" % (H, _g(vh * S), z)
     tx, ty = rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
+    fx, fy = t4_focus_exprs(rc, edl)
     vf = "scale=w='%s':h='%s':eval=frame:flags=bicubic,setsar=1" % (sw, sh)
-    return (vf, _axis(W, rc["focus_x"], tx, u, "overlay_w", int(bx)), _axis(H, rc["focus_y"], ty, u, "overlay_h", int(by)))
+    return (vf, _axis(W, fx, tx, u, "overlay_w", int(bx)), _axis(H, fy, ty, u, "overlay_h", int(by)))
 
 
 def t4_reframe_vf(cfg, info, box=None):
@@ -142,7 +170,8 @@ def t4_reframe_vf(cfg, info, box=None):
             return None
         bx = box.get("x", 0) if isinstance(box, dict) else 0
         by = box.get("y", 0) if isinstance(box, dict) else 0
-        return t4_reframe_filter(plan, rc, int(info["w"]), int(info["h"]), rect, bx, by)
+        from mt.edl import edl_from_cfg
+        return t4_reframe_filter(plan, rc, int(info["w"]), int(info["h"]), rect, bx, by, edl=edl_from_cfg(cfg))
     except (Exception, SystemExit) as e:
         t4_warn("reframe: could not be built (%s: %s) - skipped." % (type(e).__name__, e))
         return None

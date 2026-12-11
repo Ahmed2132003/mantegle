@@ -5,3 +5,6 @@
 # OPTIONAL (P24, mt/ai/transcribe.py): speech-to-text with word timestamps. Without it the transcribe/download_model RPC
 # methods answer AI_NOT_INSTALLED and everything else (incl. the selftest, which uses a fake backend) works unchanged.
 faster-whisper>=1.0,<2
+
+# P31 (optional): face detection for auto-reframe. Without it track_reframe returns a centred path.
+opencv-python-headless>=4.8 ; python_version >= "3.9"

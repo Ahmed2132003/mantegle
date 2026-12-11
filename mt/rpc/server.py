@@ -513,6 +513,26 @@ def _suggest_cuts(srv, p):
     return cuts.suggest_cuts(path, words, params, fillers=fillers, cache_dir=srv.cache_dir(p))
 
 
+# ---- auto-reframe track (P31, additive; docs/RPC.md) ------------------------------------------------------------
+@rpc_method("track_reframe", slow=True)
+def _track_reframe(srv, p):
+    """Follow a face through one clip and return the smoothed path (mt.ai.reframe_track.track_reframe).
+    Slow: one ffmpeg decode pass. OpenCV is optional: without it every sample is a miss and the path stays centred."""
+    from mt.ai import reframe_track
+    path = p.get("path")
+    if not isinstance(path, str) or not path:
+        raise _err("INVALID_ARGUMENT", "'path' must be the media file to analyse", {"param": "path"})
+    sample_fps = p.get("sample_fps", reframe_track.DEFAULT_SAMPLE_FPS)
+    if isinstance(sample_fps, bool) or not isinstance(sample_fps, (int, float)) \
+            or not (0.1 <= float(sample_fps) <= 30.0):
+        raise _err("INVALID_ARGUMENT", "'sample_fps' must be a number between 0.1 and 30", {"param": "sample_fps"})
+    smooth = p.get("smooth")
+    if smooth is not None and not isinstance(smooth, dict):
+        raise _err("INVALID_ARGUMENT", "'smooth' must be an object", {"param": "smooth"})
+    return srv.ai_call(lambda ev, tok: reframe_track.track_reframe(
+        path, sample_fps=float(sample_fps), smooth=smooth, on_event=ev))
+
+
 # ---- saved styles and fonts (P16, additive; docs/RPC.md) ---------------------------------------------------------
 def _templates_dir():
     from pathlib import Path

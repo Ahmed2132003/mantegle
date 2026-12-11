@@ -37,6 +37,7 @@ cancelled and awaited, exit code 0.
 | render | `job` | `{jobId, state: "queued", position}` (answered before any event of that job) |
 | cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND`; also accepts `req-<id>` of a running transcribe/download_model |
 | suggest_cuts | `path`, `words?`, `params?`, `fillers?`, `cache_dir?` | cut suggestions dict |
+| track_reframe | `path`, `sample_fps?`, `smooth?` | face-track dict (keyframes) |
 | list_models | `cache_dir?` | `{models: [{name, size_mb, installed, path\|null}], models_dir, ai_installed}` |
 | download_model | `model` (tiny\|base\|small\|medium), `cache_dir?` | `{model, path, size_mb, installed, already_installed}` |
 | transcribe | `media`, `language=auto\|ar\|en`, `model=base`, `device=auto\|cpu\|cuda`, `word_timestamps=true`, `initial_prompt?`, `out_dir?`, `cache_dir?` | `{words_path, srt_path, language, duration, model, n_words}` |
@@ -63,6 +64,22 @@ Saved styles are the `templates/*.json` files that `mt.ask.maybe_save_template` 
   `{path, status: "ok" | "warning" | "invalid", issues}`. I/O failures are `TEMPLATE_WRITE_FAILED`.
 - `list_fonts`: `{fonts: [{name, file, path}]}` for the font files in the `fonts` folder (`mt.fonts.list_local_fonts`, same order);
   `name` is the file stem. System fonts are not listed; a font field also accepts a font name or a path.
+
+## Auto-reframe track (added in P31, protocol_version stays 1)
+`track_reframe {path, sample_fps?, smooth?}` samples the clip with one ffmpeg pass (`fps=sample_fps`, 480 px wide, at most
+900 frames), detects a face per sample and returns `{version, media, w, h, duration, sample_fps, detector, samples, hits,
+keyframes: [{t, cx, cy, scale}]}`. `cx` / `cy` are the face centre in 0..1 of the frame, `scale` its width as a fraction of
+the frame width, `t` is SOURCE seconds. The path is smoothed with an EMA, a deadzone and a speed cap, and a miss holds the
+last value.
+- OpenCV is OPTIONAL: `detector` is `"opencv-haar"` when cv2 is installed, `"none"` otherwise, and with no detector every
+  sample is a miss so the path stays at the centre (a static centre crop). `pip install opencv-python` enables tracking.
+- `smooth` accepts `{ema, deadzone, max_speed, min_gap}`; junk values fall back to the defaults.
+- The result drops straight into the job as `t4.reframe.path` (`{keyframes: [...]}`), which `mt/templates/t4/reframe.py`
+  turns into one piecewise-linear ffmpeg expression per axis, decimated until it fits `max_expr_len` (4000 characters by
+  default). With an EDL in the job the keyframe times are remapped to OUTPUT time first, so a cut clip keeps following the
+  face.
+- `mt.ai.reframe_track.aspect_crop(w, h, cx, cy, target=(9, 16))` is the 16:9 -> 9:16 helper: the largest crop of the target
+  aspect centred on the tracked point and clamped inside the frame (1920x1080 -> 608x1080).
 
 ## Cut suggestions (added in P29, protocol_version stays 1)
 - `suggest_cuts {path, words?, params?, fillers?, cache_dir?}`: one ffmpeg `silencedetect` pass over `path` (video or audio; nothing

@@ -4578,3 +4578,9 @@ def _check_p27_edl(rec, quiet, feed, A, tmp):
 def _check_p29_cuts(rec, quiet, feed, A, tmp):
     from mt.engine.cuts_selftest import run_p29
     run_p29(rec)
+
+
+@selftest_check("P31: auto-reframe track (smoothing, expression guard, 16:9 crop, synthetic square, EDL remap)")
+def _check_p31_reframe(rec, quiet, feed, A, tmp):
+    from mt.engine.reframe_selftest import run_p31
+    run_p31(rec)
