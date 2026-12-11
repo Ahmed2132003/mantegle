@@ -77,6 +77,52 @@ def _selftest_p21(rec, quiet, feed, A, tmp):
     run_p21(rec)
 
 
+@selftest_check("P23A: frozen-mode path resolution")
+def _selftest_p23a(rec, quiet, feed, A, tmp):
+    from mt.engine.frozen_selftest import run_p23a
+    run_p23a(rec)
+
+
+@selftest_check("P23A: LGPL H.264 fallback")
+def _selftest_p23a2(rec, quiet, feed, A, tmp):
+    from mt.engine.h264_selftest import run_p23a2
+    run_p23a2(rec)
+
+
+@selftest_check("P23A: no subprocess spawn without explicit std handles")
+def _selftest_p23a_spawn(rec, quiet, feed, A, tmp):
+    import ast as _ast
+    name = "P23A: no subprocess spawn without explicit std handles"
+    if not (BASE / "mt").is_dir() or not _SCRIPT.is_file():
+        rec(name, "SKIP", "source files not available (frozen build)")
+        return
+    spawn = ("run", "Popen", "call", "check_call", "check_output")
+    files = [_SCRIPT] + sorted(p for p in (BASE / "mt").rglob("*.py") if "selftest" not in p.name)
+    bad, unread, n = [], [], 0
+    for f in files:
+        rel = f.relative_to(BASE).as_posix()
+        try:
+            tree = _ast.parse(f.read_text(encoding="utf-8-sig"), filename=str(f))
+        except (OSError, SyntaxError, ValueError) as e:
+            unread.append(f"{rel}: {type(e).__name__}")
+            continue
+        for node in _ast.walk(tree):
+            if not isinstance(node, _ast.Call):
+                continue
+            fn = node.func
+            if not (isinstance(fn, _ast.Attribute) and fn.attr in spawn and isinstance(fn.value, _ast.Name)
+                    and fn.value.id == "subprocess"):
+                continue
+            n += 1
+            kw = {k.arg for k in node.keywords if k.arg}
+            if "stdin" not in kw or not ("capture_output" in kw or {"stdout", "stderr"} <= kw):
+                bad.append(f"{rel}:{node.lineno}")
+    if bad or unread:
+        rec(name, "FAIL", "; ".join(bad + unread))
+    else:
+        rec(name, "PASS", f"{n} call sites scanned in {len(files)} files")
+
+
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):
     from mt.engine import schema as _sc

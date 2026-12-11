@@ -165,7 +165,7 @@ def t4_video_frame(path, t=0.0):
     os.close(fd)
     try:
         r = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", "%.3f" % max(0.0, float(t)), "-i", str(path),
-                            "-frames:v", "1", png], capture_output=True)
+                            "-frames:v", "1", png], stdin=subprocess.DEVNULL, capture_output=True)
         return Image.open(png).convert("RGB").copy() if r.returncode == 0 and os.path.getsize(png) > 0 else None
     except Exception:
         return None

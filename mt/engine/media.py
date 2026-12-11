@@ -267,9 +267,11 @@ def make_proxy(src, height=540, *, cache_dir, on_event=None, cancel=None):
     dur = info["duration"]
     gop = max(2, int(round((info["fps"] or 25.0) / 2.0)))
     tmp = root / f"{base}.{os.getpid()}.part.mp4"
-    tail = ["-i", str(p), "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"scale=-2:{height}", "-c:v", "libx264",
-            "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-g", str(gop), "-keyint_min", str(gop),
-            "-sc_threshold", "0", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]
+    from mt.h264 import h264_cpu_args
+    venc = h264_cpu_args("veryfast", crf=23, gop=gop)
+    g = venc.index("-g")                       # keeps the old order: -pix_fmt sits before the GOP flags
+    tail = ["-i", str(p), "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"scale=-2:{height}", *venc[:g],
+            "-pix_fmt", "yuv420p", *venc[g:], "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]
     if dur > 0:
         tail += ["-t", f"{dur:.3f}"]
     tail.append(str(tmp))

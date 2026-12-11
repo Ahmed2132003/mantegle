@@ -466,9 +466,9 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
         from mt.engine.export import video_args
         cmd += ["-t", f"{duration:.3f}"] + video_args(_ex, preview) + ["-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path]
         return cmd
-    cmd += ["-t", f"{duration:.3f}", "-c:v", "libx264",
-            "-preset", "ultrafast" if preview else "veryfast",
-            "-crf", "23" if preview else "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path]
+    from mt.h264 import h264_cpu_args
+    cmd += ["-t", f"{duration:.3f}", *h264_cpu_args("ultrafast" if preview else "veryfast", crf=23 if preview else 18),
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path]
     return cmd
 
 
@@ -502,12 +502,14 @@ def prepare_video_layers(cfg, info, tmpdir):
                   f"force_divisible_by=2,setsar=1,format=yuv420p")
         proxy = os.path.join(tmpdir, f"vlayer{i}.mp4")
         print(f"Preparing video layer {i + 1} ({Path(L['path']).name})...")
+        from mt.h264 import h264_cpu_args
         cmd = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-t", f"{dur:.3f}", "-i", L["path"],
-               "-an", "-vf", vf, "-threads", "2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+               "-an", "-vf", vf, "-threads", "2", *h264_cpu_args("veryfast", crf=16),
                "-pix_fmt", "yuv420p", proxy]
         ctx = _engine_ctx()
         if ctx is None:
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace")
         else:
             r = _run_capture_cancellable(cmd, ctx)
         if r.returncode != 0 or not os.path.isfile(proxy):
@@ -709,7 +711,7 @@ def _first_frame(video, size_hint=None):
     os.close(fd)
     try:
         r = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
-                            "-frames:v", "1", png], capture_output=True)
+                            "-frames:v", "1", png], stdin=subprocess.DEVNULL, capture_output=True)
         return Image.open(png).convert("RGB").copy() if r.returncode == 0 and os.path.getsize(png) > 0 else None
     except Exception:
         return None

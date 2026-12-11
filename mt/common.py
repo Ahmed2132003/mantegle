@@ -9,7 +9,15 @@ import re
 from fractions import Fraction
 
 
-BASE = Path(__file__).resolve().parent.parent   # entry folder = parent of the mt/ package (NOT mt/ itself)
+def resource_root():
+    """P23A: folder that holds fonts/, schema/, manifests/, bin/.
+    Source run: parent of the mt/ package. Frozen: sys._MEIPASS (scripts/engine.spec makes it the exe folder)."""
+    if getattr(sys, "frozen", False):
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)).resolve()
+    return Path(__file__).resolve().parent.parent
+
+
+BASE = resource_root()   # entry folder = parent of the mt/ package (NOT mt/ itself)
 BASE_DIR = BASE
 
 
@@ -55,12 +63,15 @@ def _ensure_python_packages():
     if not missing:
         return
     print("Missing Python packages: " + ", ".join(missing))
+    if getattr(sys, "frozen", False):      # a packaged engine can not pip-install into itself
+        sys.exit("This engine build is incomplete - rebuild it.")
     try:
         ans = input("Install them now with pip? [Y/n]: ").strip().lower()
     except EOFError:
         sys.exit("Please run:  pip install " + " ".join(missing))
     if ans in ("", "y", "yes"):
-        subprocess.check_call([sys.executable, "-m", "pip", "install", *missing])
+        subprocess.check_call([sys.executable, "-m", "pip", "install", *missing],
+                              stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr)
         print("Installed. Continuing...\n")
     else:
         sys.exit("Please run:  pip install " + " ".join(missing))
@@ -72,10 +83,14 @@ from PIL import ImageColor  # noqa: E402  (used by c_color)
 
 
 def _find_tool(name):
+    exe = name + (".exe" if os.name == "nt" else "")
+    if getattr(sys, "frozen", False):      # packaged engine: the bundled build wins over PATH
+        bundled = resource_root() / "bin" / exe
+        if bundled.is_file():
+            return str(bundled)
     p = shutil.which(name)
     if p:
         return p
-    exe = name + (".exe" if os.name == "nt" else "")
     for cand in (BASE / exe, BASE / "ffmpeg" / "bin" / exe, BASE / "bin" / exe):
         if cand.is_file():
             return str(cand)
@@ -284,7 +299,7 @@ def ask_choice(prompt, labels, default=1, key=None):
 # ----------------------------------------------------------------------------
 def probe(path):
     cmd = [FFPROBE, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path]
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise ValueError("ffprobe could not read this file:\n" + r.stderr[-400:])
     j = json.loads(r.stdout)

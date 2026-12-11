@@ -536,8 +536,31 @@ def _list_fonts(srv, p):
 
 
 # ---- entry point ------------------------------------------------------------------------------------------------
-def serve_main():
-    """Run the sidecar until stdin reaches EOF; returns the process exit code (0)."""
+def _set_std_handles():
+    """P23A, Windows only: point the OS standard handles (GetStdHandle) at the CRT fds 0 / 1 / 2. os.dup2 closes the old
+    handles but does not update the OS std handles in a GUI-subsystem / frozen process, so children would inherit dead ones."""
+    import msvcrt
+    handles = [msvcrt.get_osfhandle(fd) for fd in (0, 1, 2)]
+    try:
+        from _winapi import SetStdHandle
+    except ImportError:                            # CPython's _winapi has no SetStdHandle: same kernel32 call via ctypes
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.SetStdHandle.argtypes = (wintypes.DWORD, wintypes.HANDLE)
+        k32.SetStdHandle.restype = wintypes.BOOL
+
+        def SetStdHandle(which, handle):
+            if not k32.SetStdHandle(which & 0xFFFFFFFF, handle):
+                raise ctypes.WinError(ctypes.get_last_error())
+    SetStdHandle(-10, handles[0])                  # STD_INPUT_HANDLE  -> devnull
+    SetStdHandle(-11, handles[1])                  # STD_OUTPUT_HANDLE -> stderr
+    SetStdHandle(-12, handles[2])                  # STD_ERROR_HANDLE  -> stderr
+
+
+def _redirect_std():
+    """Duplicate the real stdout fd for the protocol writer, point fd 1 at stderr and fd 0 at the null device.
+    Returns (out_fd, in_fd). On Windows the OS standard handles are re-pointed too (a failure there is printed, not fatal)."""
     try:
         sys.stdout.flush()
     except Exception:
@@ -549,6 +572,17 @@ def serve_main():
     os.dup2(dn, 0)                                 # child processes (ffmpeg) can not read our requests
     os.close(dn)
     sys.stdout = sys.stderr
+    if os.name == "nt":
+        try:
+            _set_std_handles()
+        except Exception:
+            traceback.print_exc()
+    return out_fd, in_fd
+
+
+def serve_main():
+    """Run the sidecar until stdin reaches EOF; returns the process exit code (0)."""
+    out_fd, in_fd = _redirect_std()
     out = os.fdopen(out_fd, "w", encoding="utf-8", errors="replace", newline="\n")
     inp = os.fdopen(in_fd, "rb")
     try:

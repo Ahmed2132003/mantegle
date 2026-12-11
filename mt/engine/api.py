@@ -8,6 +8,7 @@ import builtins
 import contextlib
 import copy
 import os
+import traceback
 from pathlib import Path
 
 from mt import common as _common
@@ -53,7 +54,7 @@ def _guarded(code, fn, *args, **kwargs):
         except SystemExit as e:
             raise EngineError("ENGINE_EXIT", f"the engine tried to exit ({e.code})", {"exit": str(e.code)}) from e
         except Exception as e:
-            raise EngineError(code, str(e), {"type": type(e).__name__}) from e
+            raise EngineError(code, str(e), {"type": type(e).__name__, "traceback": traceback.format_exc()}) from e
 
 
 def _require_media_tools():
