@@ -36,6 +36,7 @@ cancelled and awaited, exit code 0.
 | render_preview | `job`, `t0`, `t1`, `scale`, `cache_dir?` | preview dict |
 | render | `job` | `{jobId, state: "queued", position}` (answered before any event of that job) |
 | cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND`; also accepts `req-<id>` of a running transcribe/download_model |
+| suggest_cuts | `path`, `words?`, `params?`, `fillers?`, `cache_dir?` | cut suggestions dict |
 | list_models | `cache_dir?` | `{models: [{name, size_mb, installed, path\|null}], models_dir, ai_installed}` |
 | download_model | `model` (tiny\|base\|small\|medium), `cache_dir?` | `{model, path, size_mb, installed, already_installed}` |
 | transcribe | `media`, `language=auto\|ar\|en`, `model=base`, `device=auto\|cpu\|cuda`, `word_timestamps=true`, `initial_prompt?`, `out_dir?`, `cache_dir?` | `{words_path, srt_path, language, duration, model, n_words}` |
@@ -62,6 +63,18 @@ Saved styles are the `templates/*.json` files that `mt.ask.maybe_save_template` 
   `{path, status: "ok" | "warning" | "invalid", issues}`. I/O failures are `TEMPLATE_WRITE_FAILED`.
 - `list_fonts`: `{fonts: [{name, file, path}]}` for the font files in the `fonts` folder (`mt.fonts.list_local_fonts`, same order);
   `name` is the file stem. System fonts are not listed; a font field also accepts a font name or a path.
+
+## Cut suggestions (added in P29, protocol_version stays 1)
+- `suggest_cuts {path, words?, params?, fillers?, cache_dir?}`: one ffmpeg `silencedetect` pass over `path` (video or audio; nothing
+  is written) plus, when `words` is given, filler-word matching on the P24 transcript. `words` is a words.json object or its path;
+  `params` is a subset of `{silence_db: -35, min_silence: 0.45, pad: 0.08, min_keep: 0.30}`; `fillers` is a filler-list object or
+  its path (default: the bundled `mt/ai/fillers.json`).
+- Result: `{version: 1, media, duration, params, cuts: [{start, end, reason, confidence, detail}], silence: [...], filler: [...],
+  summary: {cuts, removed, silence, filler, fillers}}`. Times are source seconds, rounded to 3 decimals; `reason` is `silence`,
+  `filler` or `mixed`; `confidence` is 0..1. A cut list is a suggestion: the client decides what to accept and sends the accepted
+  ranges to `mt.ai.cuts.apply_cuts(edl, accepted)`, which returns the `{"segments": [...]}` EDL with those ranges removed.
+- Errors: `MEDIA_NOT_FOUND`, `FFMPEG_MISSING`, `SILENCE_FAILED`, `WORDS_NOT_FOUND` / `WORDS_INVALID`, `FILLERS_NOT_FOUND` /
+  `FILLERS_INVALID`, and `BAD_ARGUMENT` for an unknown or out-of-range param. This method is slow (one ffmpeg pass).
 
 ## Lifecycle
 Renders run one at a time on a single worker (FIFO). `render_still`/`render_preview` take the same engine lock, so they wait
