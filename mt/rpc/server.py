@@ -113,6 +113,7 @@ class Server:
         self.local = threading.local()
         self.engine_lock = threading.RLock()     # one render-like engine run at a time (render, still, preview)
         self._cache = None
+        self.ai_tokens = {}                      # "req-<id>" -> CancelToken of a running transcribe / download_model call
 
     # ---- output -------------------------------------------------------------------------------------------------
     def emit(self, obj):
@@ -131,6 +132,23 @@ class Server:
         if self._cache is None:
             self._cache = tempfile.mkdtemp(prefix="mt_rpc_")
         return self._cache
+
+    def ai_call(self, fn):
+        """Run fn(on_event, cancel) for a non-render method that streams events: they carry jobId 'req-<request id>' and the
+        call can be cancelled with the `cancel` method using that id. Returns fn's result."""
+        from mt.engine.events import CancelToken
+        jid = f"req-{self.local.rid}"
+        tok = CancelToken()
+        self.ai_tokens[jid] = tok
+
+        def on_event(ev):
+            d = {"event": ev.get("type"), "jobId": jid}
+            d.update({k: v for k, v in ev.items() if k != "type"})
+            self.emit(d)
+        try:
+            return fn(on_event, tok)
+        finally:
+            self.ai_tokens.pop(jid, None)
 
     # ---- request handling ---------------------------------------------------------------------------------------
     def _error(self, e):
@@ -263,6 +281,8 @@ class Server:
 
     def shutdown(self):
         """EOF: queued jobs are cancelled, the active one is cancelled and awaited, then everything is joined."""
+        for tok in list(self.ai_tokens.values()):
+            tok.cancel()
         queued = []
         with self.jlock:
             for j in self.jobs.values():
@@ -427,7 +447,35 @@ def _render(srv, p):
 
 @rpc_method("cancel")
 def _cancel(srv, p):
-    return srv.cancel_job(_need(p, "jobId", str))
+    jid = _need(p, "jobId", str)
+    tok = srv.ai_tokens.get(jid)
+    if tok is not None:                          # a running transcribe / download_model call (jobId "req-<id>")
+        tok.cancel()
+        return {"jobId": jid, "state": "cancelling", "cancelled": True}
+    return srv.cancel_job(jid)
+
+
+@rpc_method("list_models")
+def _list_models(srv, p):
+    from mt.ai import transcribe as tr
+    cd = srv.cache_dir(p)
+    return {"models": tr.list_models(cache_dir=cd), "models_dir": str(tr.models_dir(cd)), "ai_installed": tr.ai_available()}
+
+
+@rpc_method("download_model", slow=True)
+def _download_model(srv, p):
+    from mt.ai import transcribe as tr
+    name = _need(p, "model", str)
+    return srv.ai_call(lambda ev, tok: tr.download_model(name, cache_dir=srv.cache_dir(p), on_event=ev, cancel=tok))
+
+
+@rpc_method("transcribe", slow=True)
+def _transcribe(srv, p):
+    from mt.ai import transcribe as tr
+    media = _need(p, "media", str)
+    keys = ("language", "model", "device", "word_timestamps", "initial_prompt", "out_dir")
+    kw = {k: p[k] for k in keys if p.get(k) is not None}
+    return srv.ai_call(lambda ev, tok: tr.transcribe(media, cache_dir=srv.cache_dir(p), on_event=ev, cancel=tok, **kw))
 
 
 @rpc_method("list_presets")

@@ -122,6 +122,11 @@ def _selftest_p23a_spawn(rec, quiet, feed, A, tmp):
     else:
         rec(name, "PASS", f"{n} call sites scanned in {len(files)} files")
 
+@selftest_check("P24: transcription engine (SRT, words.json, model manager, fake backend, RPC)")
+def _selftest_p24(rec, quiet, feed, A, tmp):
+    from mt.engine.transcribe_selftest import run_p24
+    run_p24(rec)
+
 
 @selftest_check("P05: schemas for Template 3 and 4")
 def _selftest_p05(rec, quiet, feed, A, tmp):

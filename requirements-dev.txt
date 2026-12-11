@@ -2,3 +2,6 @@
 -r requirements.txt
 # Development-only imports (used by files under tools/).
 # none found
+# OPTIONAL (P24, mt/ai/transcribe.py): speech-to-text with word timestamps. Without it the transcribe/download_model RPC
+# methods answer AI_NOT_INSTALLED and everything else (incl. the selftest, which uses a fake backend) works unchanged.
+faster-whisper>=1.0,<2
