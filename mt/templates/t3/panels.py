@@ -157,7 +157,7 @@ def _video_frame(video, t):
         fd, tmp = tempfile.mkstemp(suffix=".png")
         os.close(fd)
         subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-ss", "%.3f" % float(t), "-i", str(video), "-frames:v", "1", tmp],
-                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                       check=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if os.path.getsize(tmp) > 0:
             im = Image.open(tmp).convert("RGB")
             im.load()

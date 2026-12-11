@@ -217,7 +217,7 @@ def frame_at(video, t=1.0):
     try:
         for ss in (t, 0.0):
             r = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{ss:.2f}", "-i", str(video),
-                                "-frames:v", "1", png], capture_output=True)
+                                "-frames:v", "1", png], stdin=subprocess.DEVNULL, capture_output=True)
             if r.returncode == 0 and os.path.getsize(png) > 0:
                 return Image.open(png).convert("RGB").copy()
         return None

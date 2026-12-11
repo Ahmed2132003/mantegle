@@ -70,7 +70,8 @@ def _ensure_python_packages():
     except EOFError:
         sys.exit("Please run:  pip install " + " ".join(missing))
     if ans in ("", "y", "yes"):
-        subprocess.check_call([sys.executable, "-m", "pip", "install", *missing])
+        subprocess.check_call([sys.executable, "-m", "pip", "install", *missing],
+                              stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr)
         print("Installed. Continuing...\n")
     else:
         sys.exit("Please run:  pip install " + " ".join(missing))
@@ -298,7 +299,7 @@ def ask_choice(prompt, labels, default=1, key=None):
 # ----------------------------------------------------------------------------
 def probe(path):
     cmd = [FFPROBE, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path]
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise ValueError("ffprobe could not read this file:\n" + r.stderr[-400:])
     j = json.loads(r.stdout)

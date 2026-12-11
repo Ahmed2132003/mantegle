@@ -44,6 +44,16 @@ def arabic_check(cmd, expect_raqm):
         check(rep["mode"] == "raqm" and rep["raqm_shaped"], "raqm expected but it is not active")
 
 
+def spawn_check(cmd):
+    r = subprocess.run(cmd + ["--check-spawn"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=120)
+    lines = r.stdout.strip().splitlines()
+    check(lines, "no spawn report: " + r.stderr[-1500:])
+    rep = json.loads(lines[-1])
+    print("spawn:", json.dumps(rep))
+    check(rep.get("ok") is True and r.returncode == 0, f"the engine cannot spawn ffprobe: {rep.get('error')}")
+
+
 def serve_and_render(cmd, job, out, timeout):
     errlog = tempfile.TemporaryFile()
     proc = subprocess.Popen(cmd + ["--serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errlog)
@@ -75,6 +85,7 @@ def serve_and_render(cmd, job, out, timeout):
         check(msg.get("id") == 1 and res.get("protocol_version") == 1, f"bad hello: {msg}")
         check(res.get("ffmpeg"), "hello reports no ffmpeg")
         print("hello: ok")
+        spawn_check(cmd)
         send({"id": 2, "method": "render", "params": {"job": job}})
         errors = []
         while True:
@@ -84,7 +95,13 @@ def serve_and_render(cmd, job, out, timeout):
             elif msg.get("event") == "error":
                 errors.append(msg)
             elif msg.get("event") == "state" and msg.get("state") in ("done", "error", "cancelled"):
-                check(msg["state"] == "done", f"render {msg['state']}: {errors}")
+                if msg["state"] != "done":
+                    for ev in errors:
+                        tb = (ev.get("details") or {}).get("traceback")
+                        if tb:
+                            sys.stderr.write(f"--- traceback of {ev.get('code')}: {ev.get('message')} ---\n{tb}\n")
+                check(msg["state"] == "done",
+                      f"render {msg['state']}: {[(e.get('code'), e.get('message')) for e in errors]}")
                 break
         check(out.is_file() and out.stat().st_size > 0, "the render produced no output")
         print(f"render: ok ({out.stat().st_size} bytes)")

@@ -97,6 +97,10 @@ if "--check-arabic" in sys.argv[1:]:   # P23A: JSON shaping report used to verif
     from mt.frozen_check import check_arabic_main
     sys.exit(check_arabic_main())
 
+if "--check-spawn" in sys.argv[1:]:   # P23A: sidecar-style std redirect, then spawn ffprobe -version (JSON report)
+    from mt.frozen_check import check_spawn_main
+    sys.exit(check_spawn_main())
+
 from mt.common import _require_ffmpeg, _save_defaults, get_template   # also runs the import-time pip check
 from mt.fonts import setup_arabic_mode
 from mt.flow import guarded, recap_and_confirm

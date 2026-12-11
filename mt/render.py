@@ -508,7 +508,8 @@ def prepare_video_layers(cfg, info, tmpdir):
                "-pix_fmt", "yuv420p", proxy]
         ctx = _engine_ctx()
         if ctx is None:
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace")
         else:
             r = _run_capture_cancellable(cmd, ctx)
         if r.returncode != 0 or not os.path.isfile(proxy):
@@ -710,7 +711,7 @@ def _first_frame(video, size_hint=None):
     os.close(fd)
     try:
         r = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
-                            "-frames:v", "1", png], capture_output=True)
+                            "-frames:v", "1", png], stdin=subprocess.DEVNULL, capture_output=True)
         return Image.open(png).convert("RGB").copy() if r.returncode == 0 and os.path.getsize(png) > 0 else None
     except Exception:
         return None

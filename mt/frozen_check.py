@@ -59,3 +59,64 @@ def check_arabic_main():
     rep = arabic_report()
     print(json.dumps(rep))
     return 0 if rep["ok"] else 1
+
+
+def _std_handles_problem():
+    """Windows: None when every OS standard handle can be duplicated (what subprocess does for a std stream it is not
+    given), else a short description. POSIX: None."""
+    if os.name != "nt":
+        return None
+    import _winapi
+    proc, bad = _winapi.GetCurrentProcess(), []
+    for name, which in (("stdin", _winapi.STD_INPUT_HANDLE), ("stdout", _winapi.STD_OUTPUT_HANDLE),
+                        ("stderr", _winapi.STD_ERROR_HANDLE)):
+        try:
+            h = _winapi.GetStdHandle(which)
+            if not h:
+                bad.append(f"{name}: no handle")
+                continue
+            _winapi.CloseHandle(_winapi.DuplicateHandle(proc, h, proc, 0, 0, _winapi.DUPLICATE_SAME_ACCESS))
+        except OSError as e:
+            bad.append(f"{name}: {e}")
+    return "; ".join(bad) or None
+
+
+def check_spawn_main():
+    """P23A: `--check-spawn` - redirect the std handles exactly like `--serve`, then spawn `ffprobe -version`.
+    One JSON line on the protocol handle: {ok, ffprobe, returncode, stdout_head, error}. Exit 0 = ok."""
+    from mt.rpc.server import _redirect_std
+    out_fd, in_fd = _redirect_std()
+    try:
+        os.close(in_fd)
+    except OSError:
+        pass
+    out = os.fdopen(out_fd, "w", encoding="utf-8", errors="replace", newline="\n")
+    rep = {"ok": False, "ffprobe": "", "returncode": -1, "stdout_head": "", "error": None}
+    try:
+        import subprocess
+        from mt import common
+        exe = common.FFPROBE or common.FFMPEG
+        rep["ffprobe"] = str(exe or "")
+        if not exe:
+            rep["error"] = "ffprobe / ffmpeg not found"
+        else:
+            r = subprocess.run([exe, "-version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, timeout=60)
+            rep["returncode"] = r.returncode
+            lines = r.stdout.decode("utf-8", "replace").strip().splitlines()
+            rep["stdout_head"] = lines[0][:200] if lines else ""
+            problem = _std_handles_problem()
+            if r.returncode != 0:
+                rep["error"] = r.stderr.decode("utf-8", "replace").strip()[-300:] or f"exit code {r.returncode}"
+            elif not rep["stdout_head"]:
+                rep["error"] = "no output from -version"
+            elif problem:
+                rep["error"] = "stale OS std handles: " + problem
+            else:
+                rep["ok"] = True
+    except Exception as e:
+        rep["error"] = f"{type(e).__name__}: {e}"
+    out.write(json.dumps(rep) + "\n")
+    out.flush()
+    out.close()
+    return 0 if rep["ok"] else 1

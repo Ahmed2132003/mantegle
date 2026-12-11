@@ -140,9 +140,13 @@ def _ffmpeg():
 
 def _run(cmd, timeout=30):
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout)
         return r.returncode, r.stdout, r.stderr
-    except (OSError, subprocess.SubprocessError) as e:
+    except OSError as e:                           # P23A: a spawn failure is never reported as an encoder result
+        raise _err("SPAWN_FAILED", f"could not start {cmd[0]}: {e}",
+                   {"cmd": str(cmd[0]), "type": type(e).__name__, "errno": e.errno}) from e
+    except subprocess.SubprocessError as e:        # timeout: the encoder counts as not usable
         return -1, "", f"{type(e).__name__}: {e}"
 
 
