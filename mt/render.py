@@ -349,11 +349,18 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
     bw, bh = box["w"], box["h"]
     vw, vh = info["w"], info["h"]
     ns = 1 + len(splits)
+    edl = render_edl(cfg, info)              # P28A: None = no EDL -> the command below is byte-identical to before
+    vin, ed_f, ea = "[1:v]", "", None
+    if edl is not None:
+        ed_f, ea = edl_filter(edl, fps, fps_s, info["audio"], info.get("duration"))
+        vin = "[edv]"
     if ns > 1 or blur4:
-        src = (f"[1:v]fps={fps_s},setpts=PTS-STARTPTS,split={ns + (1 if blur4 else 0)}"
+        src = (f"{vin}fps={fps_s},setpts=PTS-STARTPTS,split={ns + (1 if blur4 else 0)}"
                + "".join(f"[r{i}]" for i in range(ns)) + ("[rb]" if blur4 else ""))
     else:
-        src = f"[1:v]fps={fps_s},setpts=PTS-STARTPTS[r0]"
+        src = f"{vin}fps={fps_s},setpts=PTS-STARTPTS[r0]"
+    if ed_f:
+        src = f"{ed_f};{src}"
     if box.get("mode", "fit") == "fill":
         v_f = (f"[r0]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},"
                f"setsar=1[v]")
@@ -457,11 +464,12 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
             _lab = "[outx]"
     cmd += ["-filter_complex", fc, "-map", _lab]
     if info["audio"]:
+        amap = f"[{ea}]" if ea else "1:a:0"
         if _ex:
             from mt.engine.export import audio_args
-            cmd += ["-map", "1:a:0"] + audio_args(_ex)
+            cmd += ["-map", amap] + audio_args(_ex)
         else:
-            cmd += ["-map", "1:a:0", "-c:a", "aac", "-b:a", "192k"]
+            cmd += ["-map", amap, "-c:a", "aac", "-b:a", "192k"]
     if _ex:
         from mt.engine.export import video_args
         cmd += ["-t", f"{duration:.3f}"] + video_args(_ex, preview) + ["-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path]
@@ -470,6 +478,80 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
     cmd += ["-t", f"{duration:.3f}", *h264_cpu_args("ultrafast" if preview else "veryfast", crf=23 if preview else 18),
             "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path]
     return cmd
+
+
+EDL_XFADE = 0.02          # P28A: audio crossfade at every cut, output seconds, centred on the cut (each side gives half)
+
+
+def render_edl(cfg, info):
+    """P28A: the EDL the render applies, or None (no cfg['edl'] / edl.on False = feature off). Edges are snapped to the source
+    frame grid (mt.edl.snap_to_frames) so video frames and audio are cut at the same instants; its out_duration is the output
+    duration. Overlay / caption remapping (P28B) must use THIS Edl, not the raw one. Invalid edl -> mt.edl.EdlError."""
+    from mt.edl import edl_from_cfg, snap_to_frames      # lazy, like the template imports in this module
+    edl = edl_from_cfg(cfg)
+    return None if edl is None else snap_to_frames(edl, info["fps"], info.get("duration"))
+
+
+def _atempo(sp):
+    """',atempo=..' chain for a speed factor; every stage stays in 0.5..2.0 (accepted by every ffmpeg version). 1.0 -> ''."""
+    stages, sp = [], float(sp)
+    while sp > 2.0:
+        stages.append(2.0)
+        sp /= 2.0
+    while sp < 0.5:
+        stages.append(0.5)
+        sp /= 0.5
+    if abs(sp - 1.0) > 1e-9:
+        stages.append(sp)
+    return "".join(",atempo=%.6f" % x for x in stages)
+
+
+def edl_filter(edl, fps, fps_s, has_audio, src_duration=None):
+    """P28A: filter_complex fragment that plays the retained ranges of input 1 back to back -> (fragment, audio label | None).
+    Video: [1:v] on the fps grid, one trim (start_frame / end_frame = exact frames) per segment, settb + setpts / speed, concat
+    (skipped for one segment) -> [edv]. Audio: [1:a:0] one atrim (+ atempo for speed) per segment; at every CUT an EDL_XFADE
+    acrossfade with each side extended by half of it, so the audio length stays the sum of the segments; plain concat where the
+    segments touch (speed change), a segment is too short or the source has no room for the extension; apad -> [eda] (the
+    output -t ends it). edl must come from render_edl (edges on the frame grid). An empty edl -> ValueError."""
+    segs = edl.segments
+    if not segs:
+        raise ValueError("the edit list (edl) keeps no part of the video")
+    n, ff = len(segs), float(fps)
+    fr = [(int(round(g.src_in * ff)), int(round(g.src_out * ff))) for g in segs]
+    vo = ["edv"] if n == 1 else [f"edv{i}" for i in range(n)]
+    parts = [f"[1:v]fps={fps_s},setpts=PTS-STARTPTS" + (f",split={n}" if n > 1 else "") + "".join(f"[eds{i}]" for i in range(n))]
+    for i, g in enumerate(segs):
+        pts = "PTS-STARTPTS" if g.speed == 1.0 else f"(PTS-STARTPTS)/{g.speed:.6g}"
+        parts.append(f"[eds{i}]trim=start_frame={fr[i][0]}:end_frame={fr[i][1]},settb=AVTB,setpts={pts}[{vo[i]}]")
+    if n > 1:
+        parts.append("".join(f"[{v}]" for v in vo) + f"concat=n={n}:v=1:a=0[edv]")
+    if not has_audio:
+        return ";".join(parts), None
+    try:
+        sd = float(src_duration)
+    except (TypeError, ValueError):
+        sd = 0.0
+    h = EDL_XFADE / 2.0
+    xf = [False] * (n + 1)                   # xf[i]: crossfade at the join between segment i - 1 and segment i
+    for i in range(1, n):
+        p, g = segs[i - 1], segs[i]
+        xf[i] = (fr[i][0] > fr[i - 1][1]
+                 and (p.src_out - p.src_in) / p.speed > 2 * EDL_XFADE and (g.src_out - g.src_in) / g.speed > 2 * EDL_XFADE
+                 and g.src_in - h * g.speed >= 0.0 and (not sd > 0 or p.src_out + h * p.speed <= sd))
+    ao = ["edap"] if n == 1 else [f"eda{i}" for i in range(n)]
+    parts.append("[1:a:0]asetpts=PTS-STARTPTS" + (f",asplit={n}" if n > 1 else "") + "".join(f"[eas{i}]" for i in range(n)))
+    for i, g in enumerate(segs):
+        a = g.src_in - (h * g.speed if xf[i] else 0.0)
+        b = g.src_out + (h * g.speed if xf[i + 1] else 0.0)
+        parts.append(f"[eas{i}]atrim=start={a:.6f}:end={b:.6f},asetpts=PTS-STARTPTS{_atempo(g.speed)}[{ao[i]}]")
+    cur = ao[0]
+    for i in range(1, n):
+        nxt = "edap" if i == n - 1 else f"edx{i}"
+        join = f"acrossfade=d={EDL_XFADE}:c1=tri:c2=tri" if xf[i] else "concat=n=2:v=0:a=1"
+        parts.append(f"[{cur}][{ao[i]}]{join}[{nxt}]")
+        cur = nxt
+    parts.append("[edap]apad[eda]")
+    return ";".join(parts), "eda"
 
 
 def video_layer_area(cfg, L):
@@ -569,6 +651,14 @@ def _render(cfg):
     info = probe(cfg["video"])
     W, H = cfg["canvas"]
     duration = info["duration"]
+    edl = render_edl(cfg, info)                  # P28A: the cut sets the output length
+    if edl is not None:
+        if not edl:
+            msg = "the edit list (edl) keeps no part of the video - nothing to render"
+            if ctx is not None:
+                raise RuntimeError(msg)
+            raise SystemExit("[!] " + msg)
+        duration = edl.out_duration
     preview = cfg.get("preview")
     if preview:
         duration = min(duration, float(preview))
