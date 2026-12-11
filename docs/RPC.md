@@ -35,17 +35,16 @@ cancelled and awaited, exit code 0.
 | render_still | `job`, `t`, `out_path`, `cache_dir?` | `{path}` |
 | render_preview | `job`, `t0`, `t1`, `scale`, `cache_dir?` | preview dict |
 | render | `job` | `{jobId, state: "queued", position}` (answered before any event of that job) |
-| cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND` |
+| cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND`; also accepts `req-<id>` of a running transcribe/download_model |
+| list_models | `cache_dir?` | `{models: [{name, size_mb, installed, path\|null}], models_dir, ai_installed}` |
+| download_model | `model` (tiny\|base\|small\|medium), `cache_dir?` | `{model, path, size_mb, installed, already_installed}` |
+| transcribe | `media`, `language=auto\|ar\|en`, `model=base`, `device=auto\|cpu\|cuda`, `word_timestamps=true`, `initial_prompt?`, `out_dir?`, `cache_dir?` | `{words_path, srt_path, language, duration, model, n_words}` |
 | get_saved_template | `path` | `{template, manifest, issues}` |
 | save_template | `name`, `template`, `overwrite?` | `{path, status, issues}` |
 | list_fonts | - | `{fonts: [{name, file, path}]}` |
 | list_presets | - | `{presets: [...], encoders, default_encoder}` (P21) |
 | probe_encoders | `refresh?` | `{ffmpeg, platform, encoders: [...], usable, best, error}` (P21) |
 
-| cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND`; also accepts `req-<id>` of a running transcribe/download_model |
-| list_models | `cache_dir?` | `{models: [{name, size_mb, installed, path\|null}], models_dir, ai_installed}` |
-| download_model | `model` (tiny\|base\|small\|medium), `cache_dir?` | `{model, path, size_mb, installed, already_installed}` |
-| transcribe | `media`, `language=auto\|ar\|en`, `model=base`, `device=auto\|cpu\|cuda`, `word_timestamps=true`, `initial_prompt?`, `out_dir?`, `cache_dir?` | `{words_path, srt_path, language, duration, model, n_words}` |
 
 `cache_dir` defaults to a temp folder created once per server and removed at shutdown. `render_still` without `cache_dir` is
 uncached (old behaviour). `job` is a job object or a path to a `*_job.json`.

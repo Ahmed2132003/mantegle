@@ -20,6 +20,7 @@ import { isTimelineEnabled } from '../timeline/timelineItems';
 import { CaptionsPanel, isCaptionsEnabled } from '../captions/CaptionsPanel';
 import { captionsIo, loadCaptionsManifest } from '../captions/captionsIo';
 import { ExportWorkflow, isExportEnabled } from '../export/ExportDialog';
+import { AutoCaptionsWizard, isAutoCaptionsEnabled } from '../ai/AutoCaptionsWizard';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -51,6 +52,7 @@ export function App() {
   const [livePreview] = useState(isLivePreviewEnabled);
   const [captionsOn] = useState(isCaptionsEnabled);
   const [exportOn] = useState(isExportEnabled);
+  const [autoCaptionsOn] = useState(isAutoCaptionsEnabled);
   // Set only when the timeline is enabled; the live preview then shares this clock with it.
   const [clock] = useState(() => (isTimelineEnabled() ? createPlaybackClock() : undefined));
 
@@ -131,6 +133,7 @@ export function App() {
             style={{ height: 280 }}
           />
         )}
+        {autoCaptionsOn && <AutoCaptionsWizard style={{ maxHeight: 240, overflow: 'auto' }} />}
       </div>
     </div>
   );
