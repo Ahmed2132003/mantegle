@@ -153,6 +153,11 @@ export interface RpcMethods {
       n_words: number;
     };
   };
+  /** P29/P30: silence and filler cut suggestions (slow: decodes the whole track). */
+  suggest_cuts: {
+    params: { path: string; words?: string; params?: Obj; fillers?: Obj } & Cache;
+    result: Obj;
+  };
 }
 export type RpcMethodName = keyof RpcMethods;
 
@@ -181,6 +186,7 @@ export const RPC_METHODS = [
   'list_models',
   'download_model',
   'transcribe',
+  'suggest_cuts',
 ] as const satisfies readonly RpcMethodName[];
 
 export function isRpcMethod(value: unknown): value is RpcMethodName {

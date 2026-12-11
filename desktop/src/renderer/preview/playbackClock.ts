@@ -40,11 +40,22 @@ export interface ClockSnapshot {
   loop: LoopRange | null;
 }
 
+/** Piecewise timeline <-> source map (the EDL, P30). Present only when the project cuts something. */
+export interface SourceMap {
+  readonly duration: number;
+  toSource(t: number): number | null;
+  toTimeline(src: number): number | null;
+  /** Source time to continue from, or null when nothing is kept after it. */
+  nextRetained(src: number): number | null;
+}
+
 export interface ClockConfig {
   /** Timeline duration in seconds. */
   duration: number;
   fps?: number;
   mapping?: TimeMapping;
+  /** Cut map: playback skips the removed ranges. Absent/null = play the whole source (unchanged behaviour). */
+  sourceMap?: SourceMap | null;
 }
 
 export interface PlaybackClock {
@@ -84,6 +95,7 @@ export function createPlaybackClock(deps: ClockDeps = {}): PlaybackClock {
   const listeners = new Set<(t: number) => void>();
   let video: VideoLike | null = null;
   let mapping = IDENTITY_MAPPING;
+  let sourceMap: SourceMap | null = null;
   let timelineDuration = 0;
   let time = 0;
 
@@ -96,11 +108,16 @@ export function createPlaybackClock(deps: ClockDeps = {}): PlaybackClock {
     store.setState({ time: t });
     emit(t);
   };
-  const read = (): number => (video ? toTimelineTime(video.currentTime, mapping) : time);
+  const read = (): number =>
+    video
+      ? sourceMap
+        ? (sourceMap.toTimeline(video.currentTime) ?? time)
+        : toTimelineTime(video.currentTime, mapping)
+      : time;
   const refreshDuration = (): void => {
     const { ready, fps, loop } = store.getState();
     const media = video && ready ? video.duration : Number.NaN;
-    const duration = playableDuration(timelineDuration, media, mapping);
+    const duration = sourceMap ? sourceMap.duration : playableDuration(timelineDuration, media, mapping);
     store.setState({ duration, loop: normalizeLoop(loop, duration, fps) });
   };
 
@@ -109,7 +126,7 @@ export function createPlaybackClock(deps: ClockDeps = {}): PlaybackClock {
     const target = clampSeek(t, duration, fps);
     if (video && ready) {
       store.setState({ seeking: true });
-      video.currentTime = toMediaTime(target, mapping);
+      video.currentTime = sourceMap ? (sourceMap.toSource(target) ?? target) : toMediaTime(target, mapping);
     }
     publish(target);
   };
@@ -126,7 +143,23 @@ export function createPlaybackClock(deps: ClockDeps = {}): PlaybackClock {
   const observe = (media: number): void => {
     const { seeking, playing, loop, duration } = store.getState();
     if (seeking) return;
-    const t = toTimelineTime(media, mapping);
+    if (sourceMap) {
+      const next = sourceMap.nextRetained(media);
+      if (next === null) {
+        pause();
+        seek(duration);
+        return;
+      }
+      if (Math.abs(next - media) > 1e-4) {
+        // Playback reached a removed range: jump over it instead of playing it.
+        if (video) {
+          store.setState({ seeking: true });
+          video.currentTime = next;
+        }
+        return;
+      }
+    }
+    const t = sourceMap ? (sourceMap.toTimeline(media) ?? time) : toTimelineTime(media, mapping);
     if (playing && loop && t >= loop.end - 1e-6) {
       seek(loop.start);
       return;
@@ -225,8 +258,9 @@ export function createPlaybackClock(deps: ClockDeps = {}): PlaybackClock {
     configure: (config) => {
       timelineDuration = config.duration;
       mapping = config.mapping ?? IDENTITY_MAPPING;
+      sourceMap = config.sourceMap ?? null;
       if (config.fps !== undefined && config.fps > 0) store.setState({ fps: config.fps });
-      if (video) video.playbackRate = mapping.rate;
+      if (video) video.playbackRate = sourceMap ? 1 : mapping.rate;
       refreshDuration();
     },
     play,

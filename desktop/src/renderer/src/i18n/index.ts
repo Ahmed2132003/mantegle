@@ -202,6 +202,23 @@ const en = {
       'The speech engine is not installed. Install it with: pip install faster-whisper, then restart the app.',
     modelMissing: 'The model is not installed. Go back and choose it again to download it.',
   },
+  transcript: {
+    title: 'Transcript',
+    cuts: '{{count}} cuts',
+    deleteSelection: 'Delete selection',
+    suggest: 'Suggest cuts',
+    clear: 'Clear cuts',
+    needsTranscript: 'Run auto captions first: the transcript comes from the words file.',
+    noRpc: 'The engine is not available',
+    noVideo: 'Import a video first',
+    restore: 'Restore',
+    jump: 'Jump',
+    reviewTitle: 'Suggested cuts',
+    reviewCount: '{{count}} suggestions',
+    acceptAll: 'Accept all',
+    accept: 'Accept',
+    reject: 'Reject',
+  },
 };
 
 const ar = {
@@ -401,6 +418,23 @@ const ar = {
     guidance:
       'محرك التعرف على الكلام غير مثبّت. ثبّته بالأمر: pip install faster-whisper ثم أعد تشغيل التطبيق.',
     modelMissing: 'النموذج غير مثبّت. ارجع واختره مرة أخرى لتنزيله.',
+  },
+  transcript: {
+    title: 'النص',
+    cuts: '{{count}} قطع',
+    deleteSelection: 'امسح المحدد',
+    suggest: 'اقترح قطع',
+    clear: 'امسح كل القطع',
+    needsTranscript: 'شغّل الترجمة التلقائية أولًا: النص بيجي من ملف الكلمات.',
+    noRpc: 'المحرك غير متاح',
+    noVideo: 'استورد فيديو أولًا',
+    restore: 'رجّع',
+    jump: 'انتقل',
+    reviewTitle: 'قطع مقترحة',
+    reviewCount: '{{count}} اقتراح',
+    acceptAll: 'اقبل الكل',
+    accept: 'اقبل',
+    reject: 'ارفض',
   },
 };
 

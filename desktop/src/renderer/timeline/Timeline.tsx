@@ -30,6 +30,8 @@ import type { ExportView, TimelineEntryItem } from './timelineItems';
 import { DEFAULT_LANE_PROVIDERS, deriveLanes, hasTrigger, withoutEntry } from './timelineLanes';
 import type { LaneProvider } from './timelineLanes';
 import { SNAP_PX, dragSpan, snapTargets } from './timelineSnapping';
+import { CutMarkers } from './CutMarkers';
+import { readSegments } from '../transcript/edlEdit';
 import type { DragMode } from './timelineSnapping';
 
 /** Every prop is optional; they replace the app's stores and browser facilities in tests. */
@@ -327,7 +329,7 @@ export function Timeline(props: TimelineProps = {}) {
                 </span>
               ))}
             </div>
-            <div data-testid="timeline-base" style={{ ...row, height: BASE_ROW }}>
+            <div data-testid="timeline-base" style={{ ...row, height: BASE_ROW, position: 'relative' }}>
               <div style={{ width: duration * view.pxPerSec, overflow: 'hidden' }}>
                 <div style={{ display: 'flex', height: 28 }}>
                   {base.thumbnails.map((path) => (
@@ -343,6 +345,7 @@ export function Timeline(props: TimelineProps = {}) {
                 </div>
                 <Waveform id="timeline-base" peaks={base.peaks} />
               </div>
+              <CutMarkers segments={readSegments(job)} pxPerSec={view.pxPerSec} />
             </div>
             {lanes.map((l) => (
               <div key={l.id} data-testid={`timeline-lane-${l.id}`} style={row}>
