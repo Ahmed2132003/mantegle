@@ -161,7 +161,7 @@ def run_p27(rec):
 
     def t_unknown_template():
         names = [p for p, _s in E.timed_specs(99)]
-        return names == [p for p, _s in E.timed_specs(None)] == ["elements", "texts"], "%r" % (names,)
+        return names == [p for p, _s in E.timed_specs(None)] == ["elements", "texts", "video_layers"], "%r" % (names,)
     chk("REGISTRY-UNKNOWN", t_unknown_template)
 
     def t_schema():
@@ -207,7 +207,7 @@ def run_p27(rec):
 
     def t_star_only():
         res = [[p for p, _s in E.timed_specs(t)] for t in (99, None, True, "2", 2.0)]
-        return all(r == ["elements", "texts"] for r in res), "%r" % (res,)
+        return all(r == ["elements", "texts", "video_layers"] for r in res), "%r" % (res,)
     chk("REG-STAR-ONLY", t_star_only)
 
     def t_cfg_t1():
@@ -269,9 +269,9 @@ def run_p27(rec):
     chk("CFG-T2-ABOUT", t_cfg_t2_about)
 
     def t_reg_t4():
-        t4 = dict(E.timed_specs(4))
+        t4 = dict(E.timed_specs(5))
         paths = ("t4.nameplate", "t4.corner_list", "t4.scenes", "t4.scenes.scenes")
-        others = [p for t in (1, 2, 3, 99, None) for p, _s in E.timed_specs(t) if p.startswith("t4.")]
+        others = [p for t in (1, 2, 3, 4, 99, None) for p, _s in E.timed_specs(t) if p.startswith("t4.")]
         sp = t4["t4.nameplate"]
         ok = (all(p in t4 for p in paths) and "texts" in t4 and "elements" in t4 and not others
               and sp.spans == (("start", "end"),) and sp.holds == (("start", "hold"),) and sp.points == ("start",))
@@ -279,7 +279,7 @@ def run_p27(rec):
     chk("REG-T4", t_reg_t4)
 
     def t_cfg_t4():
-        cfg = {"template_id": 4, "t4": {
+        cfg = {"template_id": 5, "t4": {
             "nameplate": {"on": True, "start": 1, "hold": 4, "name": "n"},
             "corner_list": {"on": True, "start": 2.5, "hold": 1},
             "scenes": [{"start": 1, "end": 5, "widgets": []}, {"start": 2.5, "hold": 1}, {"start": 4.5, "hold": 1, "preset": "p"},
@@ -295,9 +295,9 @@ def run_p27(rec):
     chk("CFG-T4", t_cfg_t4)
 
     def t_cfg_t4_forms():
-        one = {"template_id": 4, "t4": {"scenes": {"start": 1, "end": 5, "widgets": []}}}
-        grp = {"template_id": 4, "t4": {"scenes": {"on": True, "scenes": [{"start": 1, "end": 5}, {"start": 2.5, "end": 3.5}]}}}
-        gone = {"template_id": 4, "t4": {"scenes": {"start": 2.5, "end": 3.5, "widgets": []},
+        one = {"template_id": 5, "t4": {"scenes": {"start": 1, "end": 5, "widgets": []}}}
+        grp = {"template_id": 5, "t4": {"scenes": {"on": True, "scenes": [{"start": 1, "end": 5}, {"start": 2.5, "end": 3.5}]}}}
+        gone = {"template_id": 5, "t4": {"scenes": {"start": 2.5, "end": 3.5, "widgets": []},
                                          "nameplate": {"start": "0:01", "hold": "0:04"}}}
         other = {"template_id": 3, "t4": {"nameplate": {"start": 1, "hold": 4}}}
         keep = copy_of([one, grp, gone, other])
@@ -345,6 +345,7 @@ def run_p27(rec):
         return ok, "%r" % (r,)
     chk("STRING-CFG", t_string_cfg)
     run_p28a(rec)                                   # P28A checks ride on the P27 registration (no new selftest entry)
+    run_p28b(rec)                                   # P28B: the EDL applied to the overlay / caption / still timing
 
 
 def copy_of(v):
@@ -501,23 +502,23 @@ def run_p28a(rec):
 
     def t_reg():
         new = ("t4.tiles", "t4.tiles.groups", "t4.cards", "t4.cards.cards", "t4.split", "t4.broll")
-        t4 = dict(E.timed_specs(4))
+        t4 = dict(E.timed_specs(5))
         want = E.TimedSpec(spans=(("start", "end"),), holds=(("start", "hold"),), points=("start",))
         keys = sorted(k for k in E.REGISTRY if k[1] in new)
-        others = [p for t in (1, 2, 3, 99, None) for p, _s in E.timed_specs(t) if p in new]
-        ok = all(t4.get(p) == want for p in new) and keys == sorted((4, p) for p in new) and not others
+        others = [p for t in (1, 2, 3, 4, 99, None) for p, _s in E.timed_specs(t) if p in new]
+        ok = all(t4.get(p) == want for p in new) and keys == sorted((5, p) for p in new) and not others
         return ok, "keys=%r others=%r" % (keys, others)
     chk("REG-T4-MODULES", t_reg)
 
     def t_cfg_mods():
-        cfg = {"template_id": 4, "t4": {
+        cfg = {"template_id": 5, "t4": {
             "tiles": [{"start": 1, "hold": 4, "images": ["a.png"]}, {"start": 2.5, "hold": 1, "images": []}],
             "cards": {"on": True, "cards": [{"start": 4.5, "end": 5.5, "media": "m.mp4", "seg_start": 3.0}, {"start": 2.5, "end": 3.5}]},
             "split": {"on": True, "media": "s.mp4", "start": 1, "end": 5, "seg_start": 10.0, "seg_end": 12.0},
             "broll": {"on": True, "trigger": "hello", "hold": 2, "seg_start": 7.0}}}
         keep = copy_of(cfg)
         r = E.remap_cfg_timing(A, cfg)["t4"]
-        one = E.remap_cfg_timing(A, {"template_id": 4, "t4": {
+        one = E.remap_cfg_timing(A, {"template_id": 5, "t4": {
             "tiles": {"start": 4.5, "hold": 1, "images": ["a"]}, "cards": {"media": "m", "start": 2.5, "hold": 1},
             "split": {"on": True, "start": 2.5, "end": 3.5, "seg_start": 1.0}, "broll": {"on": False}}})["t4"]
         tl, cd, sp, br = r["tiles"], r["cards"], r["split"], r["broll"]
@@ -531,3 +532,118 @@ def run_p28a(rec):
               and "cards" not in one and "split" not in one and one["broll"] == {"on": False})
         return ok, "%r" % (r,)
     chk("CFG-T4-MODULES", t_cfg_mods)
+
+
+def run_p28b(rec):
+    """P28B: the EDL applied to the timing of everything that is not the cut video - items, caption cues, template modules and
+    video layers - and to the still / preview / timeline export. Synthetic except the last check, which needs ffmpeg (skipped
+    without it)."""
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    from fractions import Fraction
+    from pathlib import Path
+    from mt import edl as E
+    from mt import render as R
+    from mt.fonts import default_font
+
+    def chk(cid, fn):
+        try:
+            ok, detail = fn()
+        except Exception as e:
+            ok, detail = False, "%s: %s" % (type(e).__name__, e)
+        rec("P28B-" + cid, "PASS" if ok else "FAIL", detail)
+
+    FONT = default_font()
+
+    A = E.Edl([_seg(0, 4), _seg(6, 10)])        # removes source [4,6): output 8 s; src 5 is gone, src 7 plays at output 5
+
+    def base_cfg(**extra):
+        cfg = {"canvas": [160, 90], "video_box": {"x": 0, "y": 0, "w": 160, "h": 90, "mode": "fit"},
+               "background": {"type": "color", "value": "#000000"}, "template_id": 1,
+               "video": "in.mp4", "output": "o.mp4", "layers": [], "elements": [], "texts": [], "captions": []}
+        cfg.update(extra)
+        return cfg
+
+    def text(t, a, b):
+        return {"text": t, "font": FONT, "size": 20, "color": "#ffffff", "pos": "center", "start": a, "end": b}
+
+    def t_items():
+        cfg = base_cfg(texts=[text("one", 1.0, 3.0), text("gone", 4.5, 5.5), text("two", 7.0, 9.0)])
+        off = sorted(round(i.start, 3) for i in R.build_items(cfg, 12.0))
+        on = sorted(round(i.start, 3) for i in R.build_items(cfg, 12.0, A))
+        ok = off == [1.0, 4.5, 7.0] and on == [1.0, 5.0] and A.out_to_src(5.0) == 7.0
+        return ok, "off=%r on=%r" % (off, on)
+    chk("ITEMS-REMAP", t_items)
+
+    def t_off_parity():
+        cfg = base_cfg(texts=[text("one", 1.0, 3.0), text("two", 7.0, 9.0)],
+                       video_layers=[{"path": "v.mp4", "start": 5.0, "end": 9.0}])
+        a = [(round(i.start, 6), round(i.end, 6), i.cx, i.cy) for i in R.build_items(cfg, 12.0)]
+        b = [(round(i.start, 6), round(i.end, 6), i.cx, i.cy) for i in R.build_items(cfg, 12.0, None)]
+        c = [(round(i.start, 6), round(i.end, 6), i.cx, i.cy)
+             for i in R.build_items(cfg, 12.0, E.edl_from_cfg({"edl": {"on": False, "segments": [_seg(0, 4)]}}))]
+        return a == b == c and len(a) == 2, "%r" % (a,)
+    chk("OFF-PARITY", t_off_parity)
+
+    def t_captions():
+        d = tempfile.mkdtemp(prefix="p28b_cap_")
+        try:
+            srt = os.path.join(d, "c.srt")
+            Path(srt).write_text("1\n00:00:03,000 --> 00:00:07,000\none two three four\n\n"
+                                 "2\n00:00:04,500 --> 00:00:05,500\ngone\n", encoding="utf-8")
+            cfg = base_cfg(captions=[{"srt": srt, "font": FONT, "size": 20, "color": "#ffffff"}])
+            off = R.build_items(cfg, 12.0)
+            on = R.build_items(cfg, 12.0, A)
+            o_lo, o_hi = min(i.start for i in off), max(i.end for i in off)
+            n_lo, n_hi = min(i.start for i in on), max(i.end for i in on)
+            ok = (_close(o_lo, 3.0, 1e-6) and _close(o_hi, 7.0, 1e-6) and _close(n_lo, 3.0, 1e-6)
+                  and _close(n_hi, 5.0, 1e-6) and len(on) < len(off))
+            return ok, "off=%.2f..%.2f(%d) on=%.2f..%.2f(%d)" % (o_lo, o_hi, len(off), n_lo, n_hi, len(on))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    chk("CAPTION-JOIN", t_captions)
+
+    def t_video_layers():
+        cfg = base_cfg(video_layers=[{"path": "v.mp4", "start": 5.0, "end": 9.0, "area": "box"}])
+        r = E.remap_cfg_timing(A, cfg)["video_layers"]
+        return (_close(r[0]["start"], 4.0) and _close(r[0]["end"], 7.0) and r[0]["path"] == "v.mp4", "%r" % (r,))
+    chk("VIDEO-LAYERS", t_video_layers)
+
+    def t_t4():
+        new = ("t4.tiles", "t4.tiles.groups", "t4.cards", "t4.cards.cards", "t4.split", "t4.broll")
+        s5, s4 = dict(E.timed_specs(5)), dict(E.timed_specs(4))
+        ok = all(p in s5 for p in new) and not any(p in s4 for p in new)
+        return ok, "5=%r 4=%r" % (sorted(s5), sorted(s4))
+    chk("T4-SPECS", t_t4)
+
+    def t_still_export():
+        from mt.engine import timeline as TL
+        ff = R.FFMPEG
+        work = tempfile.mkdtemp(prefix="p28b_av_")
+        run = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        try:
+            src = os.path.join(work, "src.mp4")
+            try:
+                r = subprocess.run([ff, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                                    "-i", "testsrc=size=160x90:rate=30:duration=12", "-c:v", "libx264",
+                                    "-preset", "ultrafast", "-pix_fmt", "yuv420p", src], **run)
+            except (OSError, TypeError):
+                return True, "ffmpeg missing: skipped"
+            if r.returncode != 0:
+                return False, "test clip failed: " + r.stderr[-200:]
+            cfg = base_cfg(video=src, output=os.path.join(work, "o.mp4"), texts=[text("two", 7.0, 9.0)],
+                           edl={"segments": [_seg(0, 4), _seg(6, 10)]})
+            ex = TL.export_timeline(cfg, cache_dir=os.path.join(work, "cache"))
+            starts = sorted(round(i["start"], 3) for i in ex["items"])
+            dur = float(ex["duration"])
+            p1 = R.render_still(dict(cfg), os.path.join(work, "s1.png"), 1.0)
+            p5 = R.render_still(dict(cfg), os.path.join(work, "s5.png"), 5.0)
+            d1, d5 = Path(p1).read_bytes(), Path(p5).read_bytes()
+            ok = (_close(dur, A.out_duration, 0.05) and starts == [5.0] and d1 != d5
+                  and os.path.getsize(p1) > 0 and os.path.getsize(p5) > 0)
+            return ok, "duration=%.3f starts=%r still_differs=%r" % (dur, starts, d1 != d5)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    chk("STILL-EXPORT", t_still_export)

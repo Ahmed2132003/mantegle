@@ -153,15 +153,19 @@ def cached_still_to(cfg, t, out_path, cache_dir):
 
 # ------------------------------------------------------------------------------------------------------------------ export
 def _prepare(cfg):
+    """-> (preflighted cfg, SOURCE duration, Edl | None). P28B: the Edl is the frame-snapped one the render would use."""
     pf = _api._guarded("TIMELINE_FAILED", _r.preflight_cfg, cfg, False)
     pf["template_id"] = _r.get_template(pf)["id"]
     v = pf.get("video")
+    edl = None
     if v and os.path.isfile(str(v)):
         _api._require_media_tools()
-        dur = float(_api._guarded("PROBE_FAILED", _r.probe, str(v))["duration"])
+        info = _api._guarded("PROBE_FAILED", _r.probe, str(v))
+        dur = float(info["duration"])
+        edl = _api._guarded("TIMELINE_FAILED", _r.render_edl, pf, info)
     else:
         dur = 5.0                          # same placeholder length render_still uses without a readable video
-    return pf, dur
+    return pf, dur, edl
 
 
 def _bg_image(bg, W, H):
@@ -194,10 +198,13 @@ def _item_record(idx, it, cache_dir):
             "rtl": bool(it.rtl), "w": spr.width, "h": spr.height}
 
 
-def _captions(pf):
+def _captions(pf, edl=None):
     out = []
     for si, c in enumerate(_r.caption_streams(pf)):
-        groups = _r.stream_groups(_r.parse_srt(c["srt"]), c)
+        cues = _r.parse_srt(c["srt"])
+        if edl is not None:                        # P28B: cue times are OUTPUT times, like the items
+            cues = _r.remap_srt_cues(cues, edl)
+        groups = _r.stream_groups(cues, c)
         out.append({"stream": si, "ref": c.get("ref", "box"), "mode": c.get("mode", "words"),
                     "groups": [{"start": float(s), "end": float(e), "words": [[w, bool(h)] for w, h in toks],
                                 "text": " ".join(w for w, _h in toks)} for s, e, toks in groups]})
@@ -206,7 +213,7 @@ def _captions(pf):
 
 def _export(cfg, cache_dir):
     from PIL import Image
-    pf, dur = _prepare(cfg)
+    pf, dur, edl = _prepare(cfg)
     W, H = int(pf["canvas"][0]), int(pf["canvas"][1])
     tmp = tempfile.mkdtemp(prefix="montage_tl_")
     try:
@@ -218,11 +225,12 @@ def _export(cfg, cache_dir):
             if fg and os.path.isfile(str(fg)):                   # copy: the template's own file lives in the temp folder
                 with Image.open(str(fg)) as im:
                     fg_png = _put(im.convert("RGBA"), "plates", cache_dir)
-            items = [_item_record(i, it, cache_dir) for i, it in enumerate(_r.build_items(pf, dur))]
-            captions = _captions(pf)
+            items = [_item_record(i, it, cache_dir) for i, it in enumerate(_r.build_items(pf, dur, edl))]
+            captions = _captions(pf, edl)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    return {"version": ENGINE_VERSION, "canvas": {"w": W, "h": H}, "duration": dur, "video_box": copy.deepcopy(pf.get("video_box")),
+    return {"version": ENGINE_VERSION, "canvas": {"w": W, "h": H}, "duration": edl.out_duration if edl is not None else dur,
+            "video_box": copy.deepcopy(pf.get("video_box")),
             "background": {"type": bg.get("type"), "value": _json_val(bg.get("value"))},
             "background_png": bg_png, "foreground_png": fg_png, "items": items, "caption_groups": captions,
             "cache_dir": str(_root(cache_dir))}
@@ -265,7 +273,11 @@ def render_preview(cfg, t0, t1, scale, cache_dir=None, cancel=None):
         raise _err("JOB_INVALID", "the job has no valid canvas", {}) from None
     v = cfg.get("video")
     if v and os.path.isfile(str(v)):
-        sd = float(_api._guarded("PROBE_FAILED", _common.probe, str(v))["duration"])
+        info = _api._guarded("PROBE_FAILED", _common.probe, str(v))
+        sd = float(info["duration"])
+        edl = _api._guarded("TIMELINE_FAILED", _r.render_edl, cfg, info)      # P28B: t0 / t1 are OUTPUT times
+        if edl is not None:
+            sd = edl.out_duration
         if t1 > sd + 1e-6:
             raise _err("PREVIEW_RANGE", "the preview interval ends after the source video", {"t1": t1, "source_duration": sd})
     w, h = max(2, 2 * int(round(W * scale / 2.0))), max(2, 2 * int(round(H * scale / 2.0)))

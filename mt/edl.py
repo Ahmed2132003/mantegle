@@ -395,9 +395,15 @@ def remap_cfg_timing(edl, cfg):
 
 register_timed_keys("texts", spans=(("start", "end"),))        # verified: mt.render.build_items reads t["start"], t["end"]
 register_timed_keys("elements", spans=(("start", "end"),))     # verified: mt.render.build_items reads e["start"], e["end"]
+# P28B: video layers are TIMELINE windows [start, end) - read by mt.split.compute_splits, by the proxy length in
+# mt.render.prepare_video_layers and by the enable window in build_ffmpeg_cmd. The clip's own content is not cut here
+# (seg_start / seg_end style source positions do not exist on a video layer).
+register_timed_keys("video_layers", spans=(("start", "end"),))
 # T4 timed keys (template 4). All entries reach t4_time via start | trigger, end | hold. Verified: nameplate / corner_list are single
 # dicts (t4_nameplate_items -> nameplate._window); scenes is a list of scenes (t4_scenes_cfg also accepts ONE scene dict or {on, scenes: [...]}).
-_T4 = dict(spans=(("start", "end"),), holds=(("start", "hold"),), points=("start",), template_id=4)
+# P28B: the T4 template's REGISTRY id is 5 (mt/templates/__init__.py: 5 = "Template 4", mt.engine.api.get_manifest(5)), not 4.
+# Registered under 4 the whole t4.* block was dead: timed_specs(5) returned only the "*" entries and no T4 module was remapped.
+_T4 = dict(spans=(("start", "end"),), holds=(("start", "hold"),), points=("start",), template_id=5)
 register_timed_keys("t4.nameplate", **_T4)         # dict path
 register_timed_keys("t4.corner_list", **_T4)       # dict path
 register_timed_keys("t4.scenes", **_T4)            # list of scenes, or ONE scene dict
