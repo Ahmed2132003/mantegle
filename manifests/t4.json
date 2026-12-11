@@ -11,7 +11,9 @@
 {"path":"backdrop.path","type":"media","label_ar":"صورة الخلفية","label_en":"Backdrop image","default":"","visibleIf":{"all":[{"path":"fit","eq":"fit"},{"path":"backdrop.type","ne":"color"}]}},
 {"path":"backdrop.strength","type":"number","label_ar":"قوة الخلفية","label_en":"Backdrop strength","default":5,"min":1,"max":10,"visibleIf":{"path":"fit","eq":"fit"}}]},
 {"id":"captions","number":4,"label_ar":"الكابشن","label_en":"Captions","scope":"job","fields":[
-{"path":"captions[].keywords","type":"text","label_ar":"كلمات مميزة","label_en":"Highlight words","default":""}]},
+{"path":"captions[].keywords","type":"text","label_ar":"كلمات مميزة","label_en":"Highlight words","default":""},
+{"path":"captions[].karaoke","type":"enum","label_ar":"تظليل الكلمة المنطوقة","label_en":"Karaoke","options":["off","highlight","follow","pop"],"default":"off"},
+{"path":"captions[].words_json","type":"media","label_ar":"ملف توقيت الكلمات","label_en":"Word timings (words.json)","default":""}]},
 {"id":"frame","number":5,"label_ar":"الإطار","label_en":"Frame","scope":"template","gate":"frame.on","fields":[
 {"path":"frame.on","type":"bool","label_ar":"استخدام الإطار","label_en":"Use frame","default":false},
 {"path":"frame.text","type":"text","label_ar":"نص الإطار","label_en":"Frame text","default":"CODE • BUILD • INSPIRE"},
