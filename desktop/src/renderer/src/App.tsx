@@ -14,6 +14,9 @@ import { RecoveryPrompt } from './components/RecoveryPrompt';
 import { handleMenuCommand, projectStore } from '../store';
 import { PreviewPanel as LivePreviewPanel } from '../preview/PreviewPanel';
 import { isLivePreviewEnabled } from '../preview/previewSupport';
+import { createPlaybackClock } from '../preview/playbackClock';
+import { Timeline } from '../timeline/Timeline';
+import { isTimelineEnabled } from '../timeline/timelineItems';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -43,6 +46,8 @@ export function App() {
   const { w, h } = useViewport();
   const [sizes, setSizes] = useState<Sizes>({ left: 260, right: 280, timeline: 200 });
   const [livePreview] = useState(isLivePreviewEnabled);
+  // Set only when the timeline is enabled; the live preview then shares this clock with it.
+  const [clock] = useState(() => (isTimelineEnabled() ? createPlaybackClock() : undefined));
 
   // Project persistence: load the recent list and save any pending autosave when the window closes.
   useEffect(() => {
@@ -86,7 +91,7 @@ export function App() {
             label={t('splitter.media')}
             onChange={set('left')}
           />
-          {livePreview ? <LivePreviewPanel /> : <PreviewPanel />}
+          {livePreview ? <LivePreviewPanel clock={clock} /> : <PreviewPanel />}
           <Splitter
             testId="inspector-splitter"
             axis="col"
@@ -108,7 +113,11 @@ export function App() {
           label={t('splitter.timeline')}
           onChange={set('timeline')}
         />
-        <TimelinePanel style={{ height: timeline }} />
+        {clock ? (
+          <Timeline clock={clock} style={{ height: timeline }} />
+        ) : (
+          <TimelinePanel style={{ height: timeline }} />
+        )}
       </div>
     </div>
   );
