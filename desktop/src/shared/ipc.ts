@@ -8,6 +8,8 @@ export const IPC_CHANNELS = {
   sidecarLogs: 'mantegle:sidecar:logs',
   projectInvoke: 'mantegle:project:invoke',
   menuCommand: 'mantegle:menu:command',
+  queueInvoke: 'mantegle:queue:invoke',
+  queueEvent: 'mantegle:queue:event',
 } as const;
 
 /** protocol_version this client speaks (docs/RPC.md). */
@@ -78,7 +80,7 @@ export interface RpcMethods {
     result: Obj;
   };
   render: {
-    params: { job: Job };
+    params: { job: Job; preset?: string; encoder?: string; best_quality?: boolean; export?: Obj };
     result: { jobId: string; state: 'queued'; position: number };
   };
   cancel: {
@@ -94,6 +96,23 @@ export interface RpcMethods {
     result: { path: string; status: string; issues: unknown[] };
   };
   list_fonts: { params: void; result: { fonts: unknown[] } };
+  /** P21 */
+  list_presets: {
+    params: void;
+    result: { presets: ExportPreset[]; encoders: string[]; default_encoder: string };
+  };
+  /** P21 (slow: runs one-frame test encodes; cached per process) */
+  probe_encoders: {
+    params: { refresh?: boolean };
+    result: {
+      ffmpeg: boolean;
+      platform: string;
+      encoders: EncoderProbe[];
+      usable: string[];
+      best: string | null;
+      error: string | null;
+    };
+  };
 }
 export type RpcMethodName = keyof RpcMethods;
 
@@ -117,6 +136,8 @@ export const RPC_METHODS = [
   'get_saved_template',
   'save_template',
   'list_fonts',
+  'list_presets',
+  'probe_encoders',
 ] as const satisfies readonly RpcMethodName[];
 
 export function isRpcMethod(value: unknown): value is RpcMethodName {
@@ -330,10 +351,121 @@ export interface MantegleMenuApi {
   onCommand(listener: (command: MenuCommand) => void): () => void;
 }
 
+export interface ExportPreset {
+  name: string;
+  [key: string]: unknown;
+}
+export interface EncoderProbe {
+  name: string;
+  advertised: boolean;
+  usable: boolean;
+  reason: string | null;
+}
+
+/** Render queue (P22). Jobs live in the main process; the renderer only sees views (no job payload, no log). */
+export type RenderJobState = 'pending' | 'running' | 'cancelling' | 'done' | 'failed' | 'cancelled';
+export interface QueueEnqueueRequest {
+  /** Project key = the project folder. */
+  project: string;
+  projectName: string;
+  job: Obj;
+  preset: string;
+  encoder: string;
+  bestQuality: boolean;
+  outputDir: string;
+  fileName: string;
+  quickTest?: { start: number; end: number };
+}
+export interface QueueJob {
+  id: string;
+  project: string;
+  title: string;
+  state: RenderJobState;
+  progress: number;
+  eta: number | null;
+  outputPath: string;
+  preset: string;
+  encoder: string;
+  bestQuality: boolean;
+  quickTest: boolean;
+  error: { code: string; message: string } | null;
+  warnings: string[];
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+}
+export interface QueueSnapshot {
+  jobs: QueueJob[];
+  paused: boolean;
+}
+export interface QueueMethods {
+  /** Also restores the project's persisted jobs (once). */
+  list: { params: { project: string }; result: QueueSnapshot };
+  enqueue: { params: QueueEnqueueRequest; result: QueueJob };
+  cancel: { params: { id: string }; result: boolean };
+  retry: { params: { id: string }; result: QueueJob };
+  resume: { params: void; result: boolean };
+  /** Copyable diagnostic text. */
+  log: { params: { id: string }; result: string };
+  openFolder: { params: { id: string }; result: boolean };
+  pickFolder: { params: void; result: string | null };
+}
+export type QueueMethodName = keyof QueueMethods;
+export const QUEUE_METHODS = [
+  'list',
+  'enqueue',
+  'cancel',
+  'retry',
+  'resume',
+  'log',
+  'openFolder',
+  'pickFolder',
+] as const satisfies readonly QueueMethodName[];
+export function isQueueMethod(value: unknown): value is QueueMethodName {
+  return typeof value === 'string' && (QUEUE_METHODS as readonly string[]).includes(value);
+}
+
+/** Exposed by the preload script as `window.mantegleQueue`. */
+export interface MantegleQueueApi {
+  invoke<M extends QueueMethodName>(
+    method: M,
+    params?: QueueMethods[M]['params'],
+  ): Promise<RpcOutcome<QueueMethods[M]['result']>>;
+  onChange(listener: (job: QueueJob) => void): () => void;
+}
+
+// eslint-disable-next-line no-control-regex
+const BAD_FILE_CHARS = /[<>:"/\\|?*\u0000-\u001f]/;
+/** null = valid, otherwise a short reason. Tokens: {project} {preset} {date}. */
+export function validateFileTemplate(template: string): string | null {
+  const t = template.trim();
+  if (t === '' || t.length > 120) return 'length';
+  const literal = t.replace(/\{(project|preset|date)\}/g, '');
+  if (/[{}]/.test(literal)) return 'token';
+  if (BAD_FILE_CHARS.test(literal)) return 'chars';
+  if (/[. ]$/.test(literal) || t.includes('..')) return 'dots';
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(t)) return 'reserved';
+  return null;
+}
+/** File name (always .mp4); a quick test gets a _quicktest suffix so it can never replace the final file. */
+export function expandFileTemplate(
+  template: string,
+  vars: { project: string; preset: string; date: string },
+  quickTest = false,
+): string {
+  const clean = (v: string): string => v.replace(new RegExp(BAD_FILE_CHARS.source, 'g'), '_');
+  const name = template
+    .trim()
+    .replace(/\{(project|preset|date)\}/g, (_m, k: 'project' | 'preset' | 'date') => clean(vars[k]))
+    .replace(/\.mp4$/i, '');
+  return `${name}${quickTest ? '_quicktest' : ''}.mp4`;
+}
+
 declare global {
   interface Window {
     mantegle?: MantegleApi;
     mantegleProject?: MantegleProjectApi;
     mantegleMenu?: MantegleMenuApi;
+    mantegleQueue?: MantegleQueueApi;
   }
 }

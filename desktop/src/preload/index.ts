@@ -5,6 +5,8 @@ import type {
   MantegleApi,
   MantegleMenuApi,
   MantegleProjectApi,
+  MantegleQueueApi,
+  QueueJob,
   SidecarEvent,
   SidecarLogEntry,
 } from '../shared/ipc';
@@ -50,3 +52,10 @@ const menuApi: MantegleMenuApi = {
     }),
 };
 contextBridge.exposeInMainWorld('mantegleMenu', menuApi);
+
+// Render queue (P22): typed method allowlist enforced in the main process; job changes main -> renderer.
+const queueApi: MantegleQueueApi = {
+  invoke: (method, params) => ipcRenderer.invoke(IPC_CHANNELS.queueInvoke, method, params),
+  onChange: (listener) => subscribe<QueueJob>(IPC_CHANNELS.queueEvent, listener),
+};
+contextBridge.exposeInMainWorld('mantegleQueue', queueApi);
