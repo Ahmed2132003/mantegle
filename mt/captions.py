@@ -597,3 +597,15 @@ def find_trigger(cues, phrase):
     norm = [norm_tok(t[0]) for t in toks]
     hits = find_sequences(norm, kw_sequences([phrase]))
     return toks[hits[0][0]][1] if hits else None
+
+
+def remap_srt_cues(cues, edl):
+    """Cues from parse_srt / stream_groups [(start, end, text, ...)] after the cuts and speeds of an mt.edl.Edl (None = no EDL:
+    the cues come back as a plain list copy). ONE rule for a cue crossing a cut: it is trimmed to its retained part and
+    stays ONE cue from the first to the last retained moment (the cut collapses, the text continues; a cue is never split);
+    a cue with no retained part, or under mt.edl.MIN_PIECE output seconds, is dropped; durations follow the segment speeds;
+    text, word tokens and any further fields are kept untouched."""
+    if edl is None:
+        return list(cues)
+    from mt.edl import remap_cues
+    return remap_cues(edl, cues)

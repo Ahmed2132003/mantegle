@@ -4503,3 +4503,9 @@ def _t4_golden_check(rec, quiet, feed, A, tmp):
             bad.append(f"{cv}: diff {max(res[cv]):.3f}")
     rec(name, "PASS" if not bad and len(res) == 2 else "FAIL",
         " | ".join(f"{cv} diff @0.5/1.5/2.5 = " + " / ".join(f"{x:.3f}" for x in v) for cv, v in res.items()) + (" | " + "; ".join(bad) if bad else ""))
+
+
+@selftest_check("P27 EDL model and timing remap")
+def _check_p27_edl(rec, quiet, feed, A, tmp):
+    from mt.engine.edl_selftest import run_p27
+    run_p27(rec)
