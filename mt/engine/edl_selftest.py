@@ -161,7 +161,7 @@ def run_p27(rec):
 
     def t_unknown_template():
         names = [p for p, _s in E.timed_specs(99)]
-        return names == [p for p, _s in E.timed_specs(None)] == ["elements", "texts"], "%r" % (names,)
+        return names == [p for p, _s in E.timed_specs(None)] == ["elements", "texts", "video_layers"], "%r" % (names,)
     chk("REGISTRY-UNKNOWN", t_unknown_template)
 
     def t_schema():
@@ -207,7 +207,7 @@ def run_p27(rec):
 
     def t_star_only():
         res = [[p for p, _s in E.timed_specs(t)] for t in (99, None, True, "2", 2.0)]
-        return all(r == ["elements", "texts"] for r in res), "%r" % (res,)
+        return all(r == ["elements", "texts", "video_layers"] for r in res), "%r" % (res,)
     chk("REG-STAR-ONLY", t_star_only)
 
     def t_cfg_t1():
