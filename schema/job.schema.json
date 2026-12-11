@@ -20,6 +20,27 @@
     "layers": {"type": "array"},
     "texts": {"type": "array", "items": {"type": "object"}},
     "elements": {"type": "array", "items": {"type": "object"}},
-    "output": {"type": "string"}
+    "output": {"type": "string"},
+    "edl": {
+      "type": ["object", "null"],
+      "description": "Edit decision list (P27, optional, absent/null = off): source ranges kept in order, each played at speed. Ranges are half-open [src_in, src_out) in source seconds; overlaps, reversed ranges and bad speeds are reported by mt.engine.schema (semantic check).",
+      "required": ["segments"],
+      "additionalProperties": true,
+      "properties": {
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["src_in", "src_out"],
+            "additionalProperties": true,
+            "properties": {
+              "src_in": {"type": "number", "minimum": 0},
+              "src_out": {"type": "number", "exclusiveMinimum": 0},
+              "speed": {"type": "number", "exclusiveMinimum": 0, "maximum": 100}
+            }
+          }
+        }
+      }
+    }
   }
 }

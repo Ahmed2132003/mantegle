@@ -111,7 +111,8 @@ def _validate(cfg):
             continue
         msg = err.message if len(err.message) <= 200 else err.message[:197] + "..."
         issues.append(Issue(_path(err.absolute_path), {"type": "WRONG_TYPE"}.get(err.validator, "INVALID_VALUE"), msg))
-    return issues + _template_issues(cfg, jsonschema)
+    issues = issues + _template_issues(cfg, jsonschema)
+    return issues + _edl_issues(cfg, {i.path for i in issues})
 
 
 def _validator(fname, jsonschema):
@@ -152,6 +153,21 @@ def _template_issues(cfg, jsonschema):
     if not isinstance(sub, dict):
         return [Issue(key, "WRONG_TYPE", f"{key} must be an object, got {type(sub).__name__}", "warning")]
     return _warnings(validator, sub, (key,))
+
+
+def _edl_issues(cfg, seen):
+    """cfg["edl"] (P27) checks the JSON schema cannot express: missing keys, reversed / zero-length / overlapping ranges, bad
+    speeds (rules: mt.edl). Errors. Absent / null edl = feature off = no issue; paths the schema already reported are skipped."""
+    if cfg.get("edl") is None:
+        return []
+    from mt.edl import check_cfg
+    out = []
+    for p, code, msg in check_cfg(cfg["edl"]):
+        full = "edl." + p
+        if full not in seen:
+            seen.add(full)
+            out.append(Issue(full, code, msg))
+    return out
 
 
 def validate_job(cfg):
