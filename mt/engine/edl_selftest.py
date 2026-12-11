@@ -344,8 +344,190 @@ def run_p27(rec):
               and _close(r["texts"][0]["start"], 1.0) and _close(r["texts"][0]["end"], 3.0))
         return ok, "%r" % (r,)
     chk("STRING-CFG", t_string_cfg)
+    run_p28a(rec)                                   # P28A checks ride on the P27 registration (no new selftest entry)
 
 
 def copy_of(v):
     import copy
     return copy.deepcopy(v)
+
+
+def run_p28a(rec):
+    """P28A: the EDL in the ffmpeg render command (mt.render.render_edl / edl_filter / build_ffmpeg_cmd) and the T4 tiles / cards /
+    split / broll timed keys. The A/V check renders a 6 s synthetic clip with ffmpeg (skipped when ffmpeg is missing)."""
+    import re
+    from fractions import Fraction
+    from mt import edl as E
+    from mt import render as R
+
+    def chk(cid, fn):
+        try:
+            ok, detail = fn()
+        except Exception as e:
+            ok, detail = False, "%s: %s" % (type(e).__name__, e)
+        rec("P28A-" + cid, "PASS" if ok else "FAIL", detail)
+
+    F30 = Fraction(30)
+    A = E.Edl([_seg(0, 2), _seg(4, 6)])
+
+    def info(audio=True, dur=10.0):
+        return {"w": 320, "h": 180, "fps": F30, "duration": dur, "audio": audio}
+
+    def frag(edl, audio=True, dur=10.0):
+        return R.edl_filter(edl, F30, "30", audio, dur)
+
+    def a_len(f):
+        """Audio output length implied by the fragment: atrim pieces / atempo, minus one crossfade per acrossfade join."""
+        tot = 0.0
+        for a, b, tempo in re.findall(r"atrim=start=([0-9.]+):end=([0-9.]+),asetpts=PTS-STARTPTS((?:,atempo=[0-9.]+)*)", f):
+            sp = 1.0
+            for x in re.findall(r"atempo=([0-9.]+)", tempo):
+                sp *= float(x)
+            tot += (float(b) - float(a)) / sp
+        return tot - f.count("acrossfade=") * R.EDL_XFADE
+
+    def t_snap():
+        s = E.snap_to_frames(E.Edl([_seg(0.01, 1.02), _seg(2.0, 2.02), _seg(3.0, 9.0)]), F30, 5.0)
+        fr = [(round(g.src_in * 30), round(g.src_out * 30)) for g in s.segments]
+        ok = (fr == [(0, 31), (90, 150)] and _close(s.out_duration, 31 / 30 + 2.0)
+              and not E.snap_to_frames(E.Edl([_seg(6, 8)]), F30, 5.0) and _close(E.snap_to_frames(A, 30).out_duration, 4.0))
+        return ok, "frames=%r" % (fr,)
+    chk("SNAP", t_snap)
+
+    def t_one():
+        s = E.snap_to_frames(E.Edl([_seg(1, 3)]), F30, 10.0)
+        f, al = frag(s)
+        ok = (al == "eda" and "concat" not in f and "acrossfade" not in f and "split" not in f
+              and "trim=start_frame=30:end_frame=90" in f and "atrim=start=1.000000:end=3.000000" in f
+              and f.endswith("[edap]apad[eda]") and "[edv]" in f and _close(a_len(f), s.out_duration, 1e-6))
+        return ok, f
+    chk("ONE-SEGMENT", t_one)
+
+    def t_multi():
+        s = E.snap_to_frames(E.Edl([_seg(6, 7), _seg(1, 2), _seg(3, 4, 2.0)]), F30, 10.0)
+        f, _a = frag(s)
+        starts = [int(x) for x in re.findall(r"trim=start_frame=(\d+)", f)]
+        ok = (starts == [30, 90, 180] and "concat=n=3:v=1:a=0[edv]" in f and f.count("acrossfade=") == 2
+              and "setpts=(PTS-STARTPTS)/2"
+ in f and "atempo=2.000000" in f and _close(s.out_duration, 2.5)
+              and _close(a_len(f), s.out_duration, 1e-6))
+        return ok, "starts=%r out=%g audio=%g" % (starts, s.out_duration, a_len(f))
+    chk("MULTI-ORDER-SYNC", t_multi)
+
+    def t_boundary():
+        s = E.snap_to_frames(E.Edl([_seg(0, 2, 1.0), _seg(2, 4, 2.0), _seg(5, 6)]), F30, 6.0)
+        f, _a = frag(s, dur=6.0)
+        ok = (len(s.segments) == 3 and f.count("acrossfade=") == 1 and f.count("concat=n=2:v=0:a=1") == 1
+              and "atrim=start=0.000000:" in f and "end=6.000000" in f and _close(s.out_duration, 4.0)
+              and _close(a_len(f), s.out_duration, 1e-6))
+        return ok, f
+    chk("BOUNDARY", t_boundary)
+
+    def t_empty():
+        try:
+            R.edl_filter(E.Edl([]), F30, "30", True, 10.0)
+            raised = False
+        except ValueError:
+            raised = True
+        gone = R.render_edl({"edl": {"segments": [_seg(20, 30)]}}, info(dur=10.0))
+        off = R.render_edl({"edl": {"on": False, "segments": [_seg(0, 1)]}}, info())
+        ok = raised and gone is not None and not gone and off is None and R.render_edl({}, info()) is None
+        return ok, "raised=%r gone=%r" % (raised, gone)
+    chk("EMPTY", t_empty)
+
+    def t_cmd():
+        base = {"canvas": [320, 180], "video_box": {"x": 0, "y": 0, "w": 320, "h": 180, "mode": "fit"},
+                "background": {"type": "color", "value": "#000000"}, "video": "in.mp4", "output": "o.mp4", "template_id": 1}
+
+        def cmd(extra, inf=None):
+            return R.build_ffmpeg_cmd(dict(base, **extra), inf or info(), 2.0, "o.mp4", False, "ov.mov")
+        off = cmd({})
+        same = cmd({"edl": None}) == off == cmd({"edl": {"on": False, "segments": [_seg(0, 1)]}})
+        on_edl = {"edl": {"segments": [_seg(0, 1), _seg(2, 3)]}}
+        on = cmd(on_edl)
+        ed = R.edl_filter(R.render_edl(on_edl, info()), F30, "30", True, 10.0)[0]
+        fc_off, fc_on = off[off.index("-filter_complex") + 1], on[on.index("-filter_complex") + 1]
+        mute = cmd({"edl": {"segments": [_seg(0, 1)]}}, info(audio=False))
+        fc_mute = mute[mute.index("-filter_complex") + 1]
+        ok = (same and not any("trim" in x or "[edv]" in x for x in off) and "1:a:0" in off
+              and fc_on == fc_off.replace(";[1:v]fps=", ";" + ed + ";[edv]fps=", 1)
+              and "1:a:0" not in on and on[on.index("[eda]") - 1] == "-map"
+              and "[edv]fps=" in fc_mute and "atrim" not in fc_mute and "[eda]" not in mute)
+        return ok, "same=%r" % (same,)
+    chk("CMD-OFF-ON", t_cmd)
+
+    def t_av():
+        import json
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+        from mt.common import FFPROBE, probe
+        ff = R.FFMPEG
+        work = tempfile.mkdtemp(prefix="p28a_")
+        run = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        try:
+            src, out = os.path.join(work, "src.mp4"), os.path.join(work, "out.mp4")
+            try:
+                r = subprocess.run([ff, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                                    "-i", "testsrc=size=160x90:rate=30:duration=6", "-f", "lavfi",
+                                    "-i", "sine=frequency=440:sample_rate=48000:duration=6", "-c:v", "libx264", "-preset", "ultrafast",
+                                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", src], **run)
+            except (OSError, TypeError):
+                return True, "ffmpeg missing: skipped"
+            if r.returncode != 0:
+                return False, "test clip failed: " + r.stderr[-200:]
+            inf = probe(src)
+            fps = inf["fps"]
+            fps_s = "%d/%d" % (fps.numerator, fps.denominator) if fps.denominator != 1 else str(fps.numerator)
+            edl = R.render_edl({"edl": {"segments": [_seg(0.5, 1.5), _seg(2.5, 3.0, 2.0), _seg(4.0, 5.5)]}}, inf)
+            fc, al = R.edl_filter(edl, fps, fps_s, inf["audio"], inf["duration"])
+            d = edl.out_duration
+            r = subprocess.run([ff, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                                "-i", "color=c=black:s=160x90:r=30:d=%.3f" % (d + 1.0), "-i", src,
+                                "-filter_complex", fc + ";[edv]fps=%s[pv]" % fps_s, "-map", "[pv]", "-map", "[%s]" % al,
+                                "-t", "%.3f" % d, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                                "-c:a", "aac", out], **run)
+            if r.returncode != 0:
+                return False, "edl render failed: " + r.stderr[-300:]
+            j = json.loads(subprocess.run([FFPROBE, "-v", "error", "-print_format", "json", "-show_streams", out], **run).stdout)
+            dv = next(float(s["duration"]) for s in j["streams"] if s.get("codec_type") == "video")
+            da = next(float(s["duration"]) for s in j["streams"] if s.get("codec_type") == "audio")
+            one = 1.0 / float(fps)
+            return abs(dv - d) <= one and abs(da - dv) <= one, "edl=%.3f video=%.3f audio=%.3f" % (d, dv, da)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    chk("AV-DURATION", t_av)
+
+    def t_reg():
+        new = ("t4.tiles", "t4.tiles.groups", "t4.cards", "t4.cards.cards", "t4.split", "t4.broll")
+        t4 = dict(E.timed_specs(4))
+        want = E.TimedSpec(spans=(("start", "end"),), holds=(("start", "hold"),), points=("start",))
+        keys = sorted(k for k in E.REGISTRY if k[1] in new)
+        others = [p for t in (1, 2, 3, 99, None) for p, _s in E.timed_specs(t) if p in new]
+        ok = all(t4.get(p) == want for p in new) and keys == sorted((4, p) for p in new) and not others
+        return ok, "keys=%r others=%r" % (keys, others)
+    chk("REG-T4-MODULES", t_reg)
+
+    def t_cfg_mods():
+        cfg = {"template_id": 4, "t4": {
+            "tiles": [{"start": 1, "hold": 4, "images": ["a.png"]}, {"start": 2.5, "hold": 1, "images": []}],
+            "cards": {"on": True, "cards": [{"start": 4.5, "end": 5.5, "media": "m.mp4", "seg_start": 3.0}, {"start": 2.5, "end": 3.5}]},
+            "split": {"on": True, "media": "s.mp4", "start": 1, "end": 5, "seg_start": 10.0, "seg_end": 12.0},
+            "broll": {"on": True, "trigger": "hello", "hold": 2, "seg_start": 7.0}}}
+        keep = copy_of(cfg)
+        r = E.remap_cfg_timing(A, cfg)["t4"]
+        one = E.remap_cfg_timing(A, {"template_id": 4, "t4": {
+            "tiles": {"start": 4.5, "hold": 1, "images": ["a"]}, "cards": {"media": "m", "start": 2.5, "hold": 1},
+            "split": {"on": True, "start": 2.5, "end": 3.5, "seg_start": 1.0}, "broll": {"on": False}}})["t4"]
+        tl, cd, sp, br = r["tiles"], r["cards"], r["split"], r["broll"]
+        ok = (cfg == keep
+              and len(tl) == 1 and _close(tl[0]["start"], 1.0) and _close(tl[0]["hold"], 2.0) and tl[0]["images"] == ["a.png"]
+              and cd["on"] is True and len(cd["cards"]) == 1 and _close(cd["cards"][0]["start"], 2.5)
+              and _close(cd["cards"][0]["end"], 3.5) and cd["cards"][0]["seg_start"] == 3.0
+              and _close(sp["start"], 1.0) and _close(sp["end"], 3.0) and sp["seg_start"] == 10.0 and sp["seg_end"] == 12.0
+              and br == {"on": True, "trigger": "hello", "hold": 2, "seg_start": 7.0}
+              and _close(one["tiles"]["start"], 2.5) and _close(one["tiles"]["hold"], 1.0)
+              and "cards" not in one and "split" not in one and one["broll"] == {"on": False})
+        return ok, "%r" % (r,)
+    chk("CFG-T4-MODULES", t_cfg_mods)

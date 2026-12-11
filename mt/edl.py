@@ -1,5 +1,6 @@
 """mt.edl - P27: Edit Decision List (EDL) model and timing remap. Pure stdlib: no rendering, no ffmpeg, no PIL.
-Nothing imports this module yet; render integration is P28, so every existing output stays byte-identical.
+mt.render applies it to the ffmpeg command (P28A: render_edl, edl_filter); with no cfg["edl"] (or edl.on false) every output
+stays byte-identical.
 
 MODEL. An EDL keeps the listed SOURCE ranges and plays them back to back. Segment = {src_in, src_out, speed=1.0}: the
 half-open source range [src_in, src_out) played at `speed` (2.0 = twice as fast), lasting (src_out - src_in) / speed output
@@ -239,10 +240,35 @@ class Edl:
 
 
 def edl_from_cfg(cfg):
-    """None when the job has no cfg["edl"] (feature OFF: callers must then leave every time untouched), else Edl.from_cfg."""
+    """None when the job has no cfg["edl"] or cfg["edl"]["on"] is False (feature OFF: callers must then leave every time
+    untouched), else Edl.from_cfg. A missing "on" key means on."""
     if not isinstance(cfg, dict) or cfg.get("edl") is None:
         return None
-    return Edl.from_cfg(cfg["edl"])
+    d = cfg["edl"]
+    if isinstance(d, dict) and d.get("on", True) is False:
+        return None
+    return Edl.from_cfg(d)
+
+
+def snap_to_frames(edl, fps, src_duration=None):
+    """P28A: the Edl the render cuts with. Every segment edge moves to the nearest frame of the grid k / fps, segments are clipped
+    to src_duration (source seconds; None / <= 0 / junk = unknown, no clipping), segments left with fewer than 2 frames are dropped
+    (the video concat measures a segment by its frames), then the usual normalisation runs (merge / MIN_SEGMENT). Edges are exact
+    k / fps fractions stored as float, so round(edge * fps) gives k back. Speeds are kept. fps <= 0 -> ValueError."""
+    from fractions import Fraction
+    f = fps if isinstance(fps, Fraction) else Fraction(fps).limit_denominator(1001)
+    if f <= 0:
+        raise ValueError("fps must be above 0")
+    ff = float(f)
+    kmax = int(math.floor(src_duration * ff + 1e-6)) if _isnum(src_duration) and src_duration > 0 else None
+    segs = []
+    for g in edl.segments:
+        k0, k1 = int(round(g.src_in * ff)), int(round(g.src_out * ff))
+        if kmax is not None:
+            k1 = min(k1, kmax)
+        if k1 - k0 >= 2:
+            segs.append(Segment(float(Fraction(k0) / f), float(Fraction(k1) / f), g.speed))
+    return Edl(segs)
 
 
 # ---------------------------------------------------------------------------------------------------------- remap helpers
@@ -376,6 +402,15 @@ register_timed_keys("t4.nameplate", **_T4)         # dict path
 register_timed_keys("t4.corner_list", **_T4)       # dict path
 register_timed_keys("t4.scenes", **_T4)            # list of scenes, or ONE scene dict
 register_timed_keys("t4.scenes.scenes", **_T4)     # the {on, scenes: [...]} form
+# P28A: T4 overlay modules with the same window keys (start | trigger, end | hold; read by each module's _window -> t4_time).
+# tiles / cards: a LIST, ONE entry dict, or {on, groups | cards: [...]} (t4_tiles_cfg / t4_cards_cfg); split / broll: ONE dict
+# (t4_split_cfg / t4_broll_cfg). seg_start / seg_end are SOURCE-clip positions of the media: never mapped (not registered).
+register_timed_keys("t4.tiles", **_T4)             # list of groups, or ONE group dict
+register_timed_keys("t4.tiles.groups", **_T4)      # the {on, groups: [...]} form
+register_timed_keys("t4.cards", **_T4)             # list of cards, or ONE card dict
+register_timed_keys("t4.cards.cards", **_T4)       # the {on, cards: [...]} form
+register_timed_keys("t4.split", **_T4)             # dict path
+register_timed_keys("t4.broll", **_T4)             # dict path
 # Template timed keys. Pattern: a span / hold maps the whole window; "start" is also a point so an item with no end / hold
 # (default hold, chapter that ends when the next one starts) still gets its start mapped (points skip keys a span / hold used).
 register_timed_keys("cards", holds=(("start", "hold"),), points=("start",), template_id=1)                # t1_tech.t1_build_items: cfg["cards"]
