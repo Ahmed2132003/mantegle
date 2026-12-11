@@ -426,6 +426,26 @@ def _cancel(srv, p):
     return srv.cancel_job(_need(p, "jobId", str))
 
 
+# ---- cut suggestions (P29, additive; docs/RPC.md) ----------------------------------------------------------------
+@rpc_method("suggest_cuts", slow=True)
+def _suggest_cuts(srv, p):
+    """Silence + filler cut suggestions for one media file (mt.ai.cuts.suggest_cuts). Slow: one ffmpeg silencedetect pass."""
+    from mt.ai import cuts
+    path = p.get("path")
+    if not isinstance(path, str) or not path:
+        raise _err("INVALID_ARGUMENT", "'path' must be the media file to analyse", {"param": "path"})
+    words = p.get("words")
+    if words is not None and not isinstance(words, (dict, str)):
+        raise _err("INVALID_ARGUMENT", "'words' must be a words.json object or its path", {"param": "words"})
+    fillers = p.get("fillers")
+    if fillers is not None and not isinstance(fillers, (dict, str)):
+        raise _err("INVALID_ARGUMENT", "'fillers' must be a filler-list object or its path", {"param": "fillers"})
+    params = p.get("params")
+    if params is not None and not isinstance(params, dict):
+        raise _err("INVALID_ARGUMENT", "'params' must be an object", {"param": "params"})
+    return cuts.suggest_cuts(path, words, params, fillers=fillers, cache_dir=srv.cache_dir(p))
+
+
 # ---- saved styles and fonts (P16, additive; docs/RPC.md) ---------------------------------------------------------
 def _templates_dir():
     from pathlib import Path

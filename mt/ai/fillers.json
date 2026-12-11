@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "note": "Filler words for mt.ai.cuts. Edit this file (or pass your own path to suggest_cuts) - the matcher never hardcodes a list. Phrases are matched case- and punctuation-insensitively, in order, across consecutive words.",
+  "ar": [
+    "يعني",
+    "امم",
+    "أمم",
+    "اه",
+    "أه",
+    "ايه",
+    "بقى",
+    "خلينا نقول",
+    "زي ما قلت",
+    "على فكرة",
+    "بصراحة"
+  ],
+  "en": [
+    "um",
+    "uh",
+    "erm",
+    "hmm",
+    "you know",
+    "i mean",
+    "sort of",
+    "kind of",
+    "like i said"
+  ]
+}

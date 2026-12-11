@@ -4509,3 +4509,8 @@ def _t4_golden_check(rec, quiet, feed, A, tmp):
 def _check_p27_edl(rec, quiet, feed, A, tmp):
     from mt.engine.edl_selftest import run_p27
     run_p27(rec)
+
+@selftest_check("P29: silence and filler cut suggestions (parser, fillers, pad/merge, apply_cuts, RPC)")
+def _check_p29_cuts(rec, quiet, feed, A, tmp):
+    from mt.engine.cuts_selftest import run_p29
+    run_p29(rec)
