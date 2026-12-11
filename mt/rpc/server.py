@@ -533,6 +533,36 @@ def _track_reframe(srv, p):
         path, sample_fps=float(sample_fps), smooth=smooth, on_event=ev))
 
 
+# ---- punch-in zoom suggestions (P32, additive; docs/RPC.md) -------------------------------------------------------
+@rpc_method("suggest_zoom", slow=False)
+def _suggest_zoom(srv, p):
+    """Emphasis moments and punch-in zoom keyframes for one clip (mt.ai.zoom). Cheap: it reads words.json and, when
+    `audio` is true, runs one ffmpeg astats pass. No media is decoded to pictures."""
+    from mt.ai import zoom as Z
+    words = p.get("words")
+    if words is not None and not isinstance(words, (dict, str)):
+        raise _err("INVALID_ARGUMENT", "'words' must be a words.json object or its path", {"param": "words"})
+    strength = p.get("strength", "normal")
+    if not isinstance(strength, str):
+        raise _err("INVALID_ARGUMENT", "'strength' must be subtle, normal or punchy", {"param": "strength"})
+    media = p.get("media")
+    if media is not None and (not isinstance(media, str) or not media):
+        raise _err("INVALID_ARGUMENT", "'media' must be a media path", {"param": "media"})
+    audio = p.get("audio", True)
+    if not isinstance(audio, bool):
+        raise _err("INVALID_ARGUMENT", "'audio' must be true or false", {"param": "audio"})
+    duration = p.get("duration")
+    if duration is not None and (isinstance(duration, bool) or not isinstance(duration, (int, float))):
+        raise _err("INVALID_ARGUMENT", "'duration' must be a number", {"param": "duration"})
+    word_list = Z.load_words(words)
+    peaks = Z.rms_peaks(media) if (audio and isinstance(media, str)) else []
+    pre = Z.preset(strength)
+    moments = Z.emphasis_moments(word_list, peaks, min_gap=pre["min_gap"])
+    keys = Z.zoom_keyframes(moments, strength, duration=duration)
+    return {"version": 1, "strength": str(strength).strip().lower() if str(strength).strip().lower() in Z.PRESETS else "normal",
+            "preset": pre, "moments": moments, "keyframes": keys}
+
+
 # ---- saved styles and fonts (P16, additive; docs/RPC.md) ---------------------------------------------------------
 def _templates_dir():
     from pathlib import Path

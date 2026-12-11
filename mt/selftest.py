@@ -4584,3 +4584,9 @@ def _check_p29_cuts(rec, quiet, feed, A, tmp):
 def _check_p31_reframe(rec, quiet, feed, A, tmp):
     from mt.engine.reframe_selftest import run_p31
     run_p31(rec)
+
+
+@selftest_check("P32: punch-in zoom (moments, spacing, keyframes, presets, determinism, reframe path merge)")
+def _check_p32_zoom(rec, quiet, feed, A, tmp):
+    from mt.engine.zoom_selftest import run_p32
+    run_p32(rec)

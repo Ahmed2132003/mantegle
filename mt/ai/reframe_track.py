@@ -20,7 +20,7 @@ optional. remap_keyframes() moves a SOURCE-time path onto OUTPUT time through th
 when the clip is cut (P28B); keyframes that fall in a removed range are dropped and the surviving ones are clamped.
 
 Public: REFRAME_VERSION, SMOOTH, MAX_EXPR_LEN, sample_frames, cv2_detector, track_reframe, smooth_path, aspect_crop,
-focus_expr, path_keyframes, remap_keyframes."""
+focus_expr, zoom_expr, path_keyframes, remap_keyframes."""
 import math
 import subprocess
 
@@ -236,30 +236,21 @@ def path_keyframes(raw):
         cy = _num(item.get("cy"), 0.0, 1.0, None)
         if t is None or cx is None or cy is None:
             continue
-        out.append({"t": t, "cx": cx, "cy": cy, "scale": _num(item.get("scale"), 0.0, 1.0, 0.0) or 0.0})
+        out.append({"t": t, "cx": cx, "cy": cy, "scale": _num(item.get("scale"), 0.0, 1.0, 0.0) or 0.0,
+                    "zoom": _num(item.get("zoom"), 1.0, 4.0, 1.0)})
     out.sort(key=lambda k: k["t"])
     return out
 
 
-def focus_expr(keyframes, axis="x", max_len=MAX_EXPR_LEN):
-    """-> (expression, used_keyframes). A piecewise-linear expression in `t` through the keyframes' cx (axis 'x') or cy
-    (axis 'y'), nested `if(lt(t,..),..)` from the left. The keyframes are decimated until the expression fits `max_len`
-    characters (the guard ffmpeg needs); the first and the last keyframe are always kept."""
-    keys = [k for k in (keyframes or []) if isinstance(k, dict)]
-    keys = sorted(keys, key=lambda k: _num(k.get("t"), 0.0, None, 0.0))
-    field = "cy" if str(axis).lower().startswith("y") else "cx"
-    pts = [(_num(k.get("t"), 0.0, None, 0.0), _num(k.get(field), 0.0, 1.0, 0.5)) for k in keys]
-    if not pts:
-        return ("0.5", 0)
-    if len(pts) == 1:
-        return (_g(pts[0][1]), 1)
+def _decimate_expr(points, max_len):
+    """Nested piecewise-linear ffmpeg expression through [(t, value)], decimated until it fits max_len characters.
+    The first and the last point always survive. -> (expression, used_points)."""
     max_len = int(_num(max_len, 32, None, MAX_EXPR_LEN))
 
-    def build(points):
-        # nested from the right: if(lt(t,t1), lerp0, <rest>)
-        expr = _g(points[-1][1])
-        for i in range(len(points) - 2, -1, -1):
-            (t0, v0), (t1, v1) = points[i], points[i + 1]
+    def build(pts):
+        expr = _g(pts[-1][1])
+        for i in range(len(pts) - 2, -1, -1):
+            (t0, v0), (t1, v1) = pts[i], pts[i + 1]
             span = t1 - t0
             if span <= 1e-9:
                 lerp = _g(v1)
@@ -268,7 +259,7 @@ def focus_expr(keyframes, axis="x", max_len=MAX_EXPR_LEN):
             expr = "if(lt(t,%s),%s,%s)" % (_g(t1), lerp, expr)
         return expr
 
-    points = pts
+    points = list(points)
     expr = build(points)
     while len(expr) > max_len and len(points) > MIN_KEYFRAMES:
         keep = [points[0]]
@@ -281,6 +272,31 @@ def focus_expr(keyframes, axis="x", max_len=MAX_EXPR_LEN):
         points = keep
         expr = build(points)
     return (expr, len(points))
+
+
+def focus_expr(keyframes, axis="x", max_len=MAX_EXPR_LEN):
+    """-> (expression, used_keyframes). A piecewise-linear expression in `t` through the keyframes' cx (axis 'x') or cy
+    (axis 'y'), nested `if(lt(t,..),..)` from the left, decimated until it fits `max_len` characters."""
+    keys = [k for k in (keyframes or []) if isinstance(k, dict)]
+    keys = sorted(keys, key=lambda k: _num(k.get("t"), 0.0, None, 0.0))
+    field = "cy" if str(axis).lower().startswith("y") else "cx"
+    pts = [(_num(k.get("t"), 0.0, None, 0.0), _num(k.get(field), 0.0, 1.0, 0.5)) for k in keys]
+    if not pts:
+        return ("0.5", 0)
+    if len(pts) == 1:
+        return (_g(pts[0][1]), 1)
+    return _decimate_expr(pts, max_len)
+
+
+def zoom_expr(keyframes, max_len=MAX_EXPR_LEN):
+    """P32: the same piecewise-linear expression for the zoom factor (1.0 = no zoom, clamped to 1.0..4.0)."""
+    keys = [k for k in (keyframes or []) if isinstance(k, dict)]
+    pts = sorted((_num(k.get("t"), 0.0, None, 0.0), _num(k.get("zoom"), 1.0, 4.0, 1.0)) for k in keys)
+    if not pts:
+        return ("1", 0)
+    if len(pts) == 1:
+        return (_g(pts[0][1]), 1)
+    return _decimate_expr(pts, max_len)
 
 
 def remap_keyframes(keyframes, edl):

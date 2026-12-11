@@ -38,6 +38,7 @@ cancelled and awaited, exit code 0.
 | cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND`; also accepts `req-<id>` of a running transcribe/download_model |
 | suggest_cuts | `path`, `words?`, `params?`, `fillers?`, `cache_dir?` | cut suggestions dict |
 | track_reframe | `path`, `sample_fps?`, `smooth?` | face-track dict (keyframes) |
+| suggest_zoom | `words?`, `media?`, `strength?`, `audio?`, `duration?` | zoom suggestions (moments + keyframes) |
 | list_models | `cache_dir?` | `{models: [{name, size_mb, installed, path\|null}], models_dir, ai_installed}` |
 | download_model | `model` (tiny\|base\|small\|medium), `cache_dir?` | `{model, path, size_mb, installed, already_installed}` |
 | transcribe | `media`, `language=auto\|ar\|en`, `model=base`, `device=auto\|cpu\|cuda`, `word_timestamps=true`, `initial_prompt?`, `out_dir?`, `cache_dir?` | `{words_path, srt_path, language, duration, model, n_words}` |
@@ -64,6 +65,23 @@ Saved styles are the `templates/*.json` files that `mt.ask.maybe_save_template` 
   `{path, status: "ok" | "warning" | "invalid", issues}`. I/O failures are `TEMPLATE_WRITE_FAILED`.
 - `list_fonts`: `{fonts: [{name, file, path}]}` for the font files in the `fonts` folder (`mt.fonts.list_local_fonts`, same order);
   `name` is the file stem. System fonts are not listed; a font field also accepts a font name or a path.
+
+## Punch-in zoom suggestions (added in P32, protocol_version stays 1)
+`suggest_zoom {words?, media?, strength?, audio?, duration?}` returns `{version, strength, preset, moments, keyframes}`.
+`words` is a words.json object or its path (the P24 transcript), `media` enables the audio signal, `strength` is `subtle`
+(1.08), `normal` (1.15) or `punchy` (1.25), `audio` (default true) runs one ffmpeg astats pass, and `duration` clips the
+ramps to the clip.
+- Emphasis moments come from three signals: keyword hits in the transcript (`mt.ai.zoom.DEFAULT_KEYWORDS`, Arabic and
+  English, replaceable through the module or by passing `keywords` to `emphasis_moments`), audio RMS peaks, and sentence
+  starts (the first word, a word after . ! ? ؟ ، or a pause of 0.6 s). They are kept `min_gap` seconds apart (3.0 / 2.5 /
+  2.0 by preset) in time order.
+- `keyframes` is `[{t, zoom}]` with zoom >= 1.0: each moment ramps 1.0 -> preset zoom over `attack`, holds, then releases
+  back to 1.0. Times are strictly increasing and rounded to 3 decimals, and a ramp that would overlap the previous one is
+  skipped.
+- Deterministic: no randomness anywhere, the sort is stable, so the same words and preset give byte-identical keyframes.
+- To render it, merge the keyframes into a P31 reframe path: `mt.ai.zoom.merge_path_zoom(path, keyframes)` returns
+  `[{t, cx, cy, scale, zoom}]`, which is `t4.reframe.path`; `mt/templates/t4/reframe.py` turns the zoom into one more
+  piecewise-linear ffmpeg expression, so the punch-in needs no extra render pass.
 
 ## Auto-reframe track (added in P31, protocol_version stays 1)
 `track_reframe {path, sample_fps?, smooth?}` samples the clip with one ffmpeg pass (`fps=sample_fps`, 480 px wide, at most

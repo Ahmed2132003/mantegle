@@ -133,13 +133,32 @@ def t4_focus_exprs(rc, edl=None):
         return (rc["focus_x"], rc["focus_y"])
 
 
+def t4_zoom_expr(rc, edl=None):
+    """P32: the punch-in zoom of the path as one expression in t ("1" when there is none), remapped through the EDL."""
+    try:
+        raw = rc.get("path")
+        if not raw:
+            return "1"
+        from mt.ai import reframe_track as RT
+        keys = RT.path_keyframes(raw)
+        if edl is not None:
+            keys = RT.remap_keyframes(keys, edl)
+        if not keys or not any(abs(k.get("zoom", 1.0) - 1.0) > 1e-6 for k in keys):
+            return "1"
+        expr, _ = RT.zoom_expr(keys, rc.get("max_expr_len", RT.MAX_EXPR_LEN))
+        return expr
+    except Exception:
+        return "1"
+
+
 def t4_reframe_filter(plan, rc, vw, vh, rect, bx=0, by=0, edl=None):
     """-> (vf, ox, oy): vf = eased zoom of the [r0] stream (same cover size as the plain fill while u = 0), ox / oy = the overlay position
     expressions (strings with their own quotes) that shift the zoomed picture so the face reaches the visible rectangle's centre."""
     W, H = int(plan["W"]), int(plan["H"])
     S = max(W / float(vw), H / float(vh))
     u = t4_reframe_u_expr(plan)
-    z = "(1+%s*%s)" % (_g(rc["scale"] - 1.0), u)
+    zp = t4_zoom_expr(rc, edl)                  # P32: the punch-in zoom of the path, "1" when there is none
+    z = "(%s*(1+%s*%s))" % (zp, _g(rc["scale"] - 1.0), u)
     sw = "max(%d,ceil(%s*%s/2)*2)" % (W, _g(vw * S), z)
     sh = "max(%d,ceil(%s*%s/2)*2)" % (H, _g(vh * S), z)
     tx, ty = rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
