@@ -1,0 +1,22 @@
+# P23B: Windows NSIS installer. Build it through scripts/build_win.ps1 (engine first).
+appId: com.mantegle.desktop
+productName: Mantegle
+directories:
+  output: release
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: ../dist/engine
+    to: engine
+    filter:
+      - '**/*'
+publish: null
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Mantegle-Setup-${version}.${ext}
