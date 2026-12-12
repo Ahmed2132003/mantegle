@@ -23,7 +23,7 @@ from mt import render as _r
 from mt.engine import api as _api
 from mt.engine import events as _ev
 
-ENGINE_VERSION = "mt-engine-p10.2"       # bump whenever rendering output may change: it is part of every cache key
+ENGINE_VERSION = "mt-engine-p10.3"       # bump whenever rendering output may change: it is part of every cache key
 PREVIEW_FPS = 5.0
 PREVIEW_MAX_SECONDS = 30.0
 _LOCK = threading.RLock()
@@ -83,6 +83,18 @@ def _atomic_write(final, data):
 def _stamps(cfg):
     """(path, mtime_ns, size) of the media files a cfg points at, so edited files invalidate cache entries."""
     paths = [cfg.get("video")]
+    def add_lut(raw):
+        if isinstance(raw, dict):
+            paths.append(raw.get("lut"))
+    add_lut(cfg.get("colour"))
+    tl = cfg.get("timeline")
+    if isinstance(tl, dict):
+        for tr in tl.get("tracks") or []:
+            if isinstance(tr, dict):
+                for clip in tr.get("clips") or []:
+                    if isinstance(clip, dict):
+                        paths.append(clip.get("src"))
+                        add_lut(clip.get("colour"))
     for k in ("layers", "elements"):
         paths += [x.get("path") for x in (cfg.get(k) or []) if isinstance(x, dict)]
     out = []

@@ -305,6 +305,38 @@ def run_p41(rec):
         return (codes(good) == [] and "INVALID_VALUE" in codes(bad) and "UNKNOWN_KEY" in codes(bad_clip) and man_ok,
                 "good=%r bad=%r clip=%r manifest=%r" % (codes(good), codes(bad), codes(bad_clip), man_ok))
 
+    def t_still_grade():
+        from PIL import Image
+        import mt.render as R
+        from mt.engine.timeline import _still_key
+        with tempfile.TemporaryDirectory(prefix="still grade ") as work:
+            path = os.path.join(work, "source.mp4")
+            if not _clip(path, "red"):
+                return False, "could not make source video"
+            lut = _cube(os.path.join(work, "look book.cube"), invert=True)
+            size = [320, 480]
+            cfg = base_cfg(work, canvas=size, video_box={"x": 25, "y": 0, "w": 270, "h": 480, "mode": "fill"},
+                           timeline=tl_one(path))
+            def still(name, job):
+                output = os.path.join(work, name + ".png")
+                R.render_still(job, output, 0.6)
+                with Image.open(output) as frame:
+                    return frame.getpixel((160, 240)), frame.getpixel((8, 240))
+            none = still("none", cfg)
+            glob = still("global", dict(cfg, colour={"lut": lut}))
+            local_cfg = dict(cfg, timeline=tl_one(path, colour={"lut": lut}, freeze={"at": 0.5, "duration": 2}))
+            local = still("clip", local_cfg)
+            both = still("both", dict(local_cfg, colour={"lut": lut}))
+            dark = still("eq", dict(cfg, colour={"brightness": -0.15}))
+            key_a = _still_key(local_cfg, 0.6)
+            _cube(lut, invert=False)
+            key_ok = key_a != _still_key(local_cfg, 0.6)
+            red = lambda p: p[0] > 180 and p[1] < 50 and p[2] < 50
+            cyan = lambda p: p[0] < 55 and p[1] > 180 and p[2] > 180
+            passed = (red(none[0]) and cyan(glob[0]) and cyan(local[0]) and red(both[0]) and key_ok
+                      and local[1] == none[1] and glob[1][0] > 180 and dark[1][0] < none[1][0])
+            return passed, f"base={none} global={glob} clip/freeze={local} both={both} eq={dark} cache_changed={key_ok}"
+
     chk("FILTERS", t_filters)
     chk("ERRORS", t_clean_errors)
     chk("ESCAPE", t_escape)
@@ -313,6 +345,7 @@ def run_p41(rec):
     chk("RENDER-GLOBAL", t_render_global)
     chk("RENDER-LUT", t_render_lut)
     chk("SCHEMA-MANIFEST", t_schema_and_manifest)
+    chk("STILL-GRADE", t_still_grade)
     from mt.render import vidstab_available
     if vidstab_available():
         chk("STABILISATION-E2E", _render_stabilisation)

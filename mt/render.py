@@ -539,6 +539,30 @@ def atempo_chain(speed):
     return out
 
 
+def _grade_chain(raw):
+    from mt.colour import colour_filter
+    return colour_filter(raw, allow_missing_lut=True) if raw else ""
+
+
+def _grade_frame(image, raw, *, composite=False):
+    """Run the same colour/LUT chain as the export on one decoded RGB frame."""
+    chain = _grade_chain(raw)
+    if not chain:
+        return image
+    image = image.convert("RGB")
+    W, H = image.size
+    # Global export runs on the finished yuv420p composite. Keep odd still sizes valid.
+    pix = "yuv444p" if not composite or W % 2 or H % 2 else "yuv420p"
+    vf = (f"format={pix}," if composite else "") + chain + ",format=rgb24"
+    proc = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-filter_threads", "1",
+                           "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{W}x{H}",
+                           "-i", "pipe:0", "-vf", vf, "-frames:v", "1", "-f", "rawvideo", "pipe:1"],
+                          input=image.tobytes(), capture_output=True)
+    if proc.returncode != 0 or len(proc.stdout) != W * H * 3:
+        raise ValueError("could not apply the still grade: " + proc.stderr.decode("utf-8", "replace")[-600:])
+    return Image.frombytes("RGB", image.size, proc.stdout)
+
+
 def _clip_video(tag, clip, track, idx, fps_s, scale, fmt):
     """P40: one clip as a chain of its pieces (ramp keyframes, a freeze, or the plain range), with speed and reverse applied.
     Returns (fragment, label)."""
@@ -546,24 +570,20 @@ def _clip_video(tag, clip, track, idx, fps_s, scale, fmt):
     parts, labels = [], []
     # The transform file is indexed by source frame. Apply it before trim, freeze, or retiming.
     stabilise = ("vidstabtransform=input=%s:smoothing=10:zoom=3," % _stab_escape(clip["_stab"])) if clip.get("_stab") else ""
+    grade = _grade_chain(clip.get("colour"))
+    grade = "," + grade if grade else ""
     for j, p in enumerate(clip_pieces(clip)):
         lab = f"{tag}p{j}"
         if p.get("freeze"):
             parts.append(f"[{idx[clip['src']]}:v]{stabilise}trim=start={p['in']:.6f}:end={p['in'] + 0.04:.6f},setpts=PTS-STARTPTS,"
                          f"tpad=stop_mode=clone:stop_duration={p['length'] + 0.5:.6f},trim=duration={p['length']:.6f},"
-                         f"setpts=PTS-STARTPTS,fps={fps_s},{scale},setsar=1,format={fmt}[{lab}]")
+                         f"setpts=PTS-STARTPTS,fps={fps_s},{scale},setsar=1{grade},format={fmt}[{lab}]")
         else:
             chain = (f"trim=start={p['in']:.6f}:end={p['out']:.6f},setpts=PTS-STARTPTS"
                      + (",reverse" if p.get("reverse") else "")
                      + (f",setpts=(PTS-STARTPTS)/{p['speed']:.9f}" if abs(p["speed"] - 1.0) > 1e-9 else "")
                      + f",fps={fps_s}")
-            chain += f",{scale},setsar=1"
-            if clip.get("colour"):                       # P41: the clip's grade, before the pixel format is finalised
-                from mt.colour import colour_filter
-                _cf = colour_filter(clip["colour"], allow_missing_lut=True)
-                if _cf:
-                    chain += "," + _cf
-            chain += f",format={fmt}"
+            chain += f",{scale},setsar=1{grade},format={fmt}"
             parts.append(f"[{idx[clip['src']]}:v]{stabilise}{chain}[{lab}]")
         labels.append(lab)
     if len(labels) == 1:
@@ -631,7 +651,8 @@ def _chain_video(ti, track, lay, idx, fps_s, scale, opaque, duration, bw, bh):
         pos = max(pos, start)
         seg = f"s{ti}_{i}"
         if track["kind"] == "image":                 # an image has no time of its own: it is looped by its input
-            chain = f"fps={fps_s},{scale},setsar=1,format={fmt}"
+            grade = _grade_chain(clip.get("colour"))
+            chain = f"fps={fps_s},{scale},setsar=1" + ("," + grade if grade else "") + f",format={fmt}"
             parts.append(f"[{idx[clip['src']]}:v]{chain}[{seg}]")
         else:
             frag_c, seg = _clip_video(f"k{ti}_{i}", clip, track, idx, fps_s, scale, fmt)
@@ -727,10 +748,13 @@ def timeline_frame(tl, t, size=None):
             continue
         if track["kind"] == "image":
             try:
-                return Image.open(clip["src"]).convert("RGB")
+                with Image.open(clip["src"]) as source:
+                    frame = source.convert("RGB")
             except Exception:
                 return None
-        return _frame_at(clip["src"], src_t)
+        else:
+            frame = _frame_at(clip["src"], src_t)
+        return _grade_frame(frame, clip.get("colour")) if frame is not None else None
     return None
 
 
@@ -930,8 +954,7 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
     fc += f";[{cur}][2:v]overlay=0:0:format=auto,format=yuv420p[out]"
     _outl = "out"
     if cfg.get("colour"):                     # P41: the GLOBAL grade, on the finished frame
-        from mt.colour import colour_filter
-        _gc = colour_filter(cfg["colour"], allow_missing_lut=True)
+        _gc = _grade_chain(cfg["colour"])
         if _gc:
             fc += f";[out]{_gc},format=yuv420p[outc]"
             _outl = "outc"
@@ -1538,7 +1561,7 @@ def render_still(cfg, out_png, t=0.5):
                 draw_item(ov, it, _st)
         img.alpha_composite(ov)
         Path(out_png).parent.mkdir(parents=True, exist_ok=True)
-        img.convert("RGB").save(out_png)
+        _grade_frame(img.convert("RGB"), cfg.get("colour"), composite=True).save(out_png)
         return out_png
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -3,6 +3,7 @@
 // the keyframe evaluator that matches Python exactly - but it draws no colour grade, no xfade blend and no speed/freeze/ramp
 // remap of the source frame. So every edit here is either exact in the preview ('ts') or flagged, with render_still as the
 // accurate-frame fallback ('engine-still') - the same vocabulary engine-ts/anim.ts uses for animation presets.
+import { composedLayout } from '../../engine-ts/timeline';
 import type { Timeline } from '../../engine-ts/timeline';
 
 export type InspectorEdit =
@@ -62,12 +63,12 @@ export function accurateFrameTime(target: FrameTarget | null): number {
   return Math.max(0, target.start);
 }
 
-/** A clip's start on the timeline, or null when it is not there. */
+/** A clip's composed start for an engine still, or null when it is not there. */
 export function clipStart(timeline: Timeline | null | undefined, clipId: string): number | null {
   if (!timeline) return null;
   for (const track of timeline.tracks) {
-    const clip = track.clips.find((c) => c.id === clipId);
-    if (clip) return clip.start;
+    const row = composedLayout(track).clips.find((item) => item.clip.id === clipId);
+    if (row) return row.start;
   }
   return null;
 }
