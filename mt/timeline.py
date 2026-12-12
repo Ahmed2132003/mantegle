@@ -38,7 +38,7 @@ OPERATIONS are pure: each returns a NEW timeline and raises TimelineError(code, 
   edl_from_timeline(timeline, track_id)        {"segments": [{src_in, src_out, speed}]} for that track
   upgrade_cfg(cfg, duration)                   the migration: cfg with cfg["timeline"] filled from the legacy video
 
-Public: MODEL_VERSION, MIN_CLIP, MAX_SPEED, TRACK_KINDS, TimelineError, normalise, is_legacy, from_cfg, to_cfg,
+Public: MODEL_VERSION, MAX_TRACKS, MIN_CLIP, MAX_SPEED, TRACK_KINDS, TimelineError, normalise, is_legacy, from_cfg, to_cfg,
 upgrade_cfg,
 empty_timeline, duration, clip_at, edl_from_timeline, place, trim, split, move, ripple, resolve_overlaps, find_clip.
 """
@@ -46,6 +46,7 @@ import copy
 import math
 
 MODEL_VERSION = 1
+MAX_TRACKS = 8           # P38: the render refuses more tracks than this (ffmpeg graph cost, not a model limit)
 MIN_CLIP = 0.04          # source seconds; a shorter clip is an error, not something to repair
 MAX_SPEED = 100.0
 TRACK_KINDS = ("video", "audio", "image")
@@ -120,6 +121,8 @@ def normalise(raw):
     tracks = raw.get("tracks")
     if not isinstance(tracks, (list, tuple)):
         raise TimelineError("BAD_TRACKS", "tracks must be a list")
+    if len(tracks) > MAX_TRACKS:
+        raise TimelineError("TOO_MANY_TRACKS", "a timeline may hold at most %d tracks, got %d" % (MAX_TRACKS, len(tracks)))
     seen_ids = set()
     seen_tracks = set()
     out_tracks = []

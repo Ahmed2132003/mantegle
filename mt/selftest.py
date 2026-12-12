@@ -4574,6 +4574,12 @@ def _check_p27_edl(rec, quiet, feed, A, tmp):
     from mt.engine.edl_selftest import run_p27
     run_p27(rec)
 
+@selftest_check("P38: multi-clip render graph (timeline composition, gaps, upper tracks, still/preview, legacy command identical)")
+def _check_p38_timeline_render(rec, quiet, feed, A, tmp):
+    from mt.engine.timeline_render_selftest import run_p38
+    run_p38(rec)
+
+
 @selftest_check("P37: multi-track timeline model (tracks/clips, legacy wrap, migration, place/trim/split/move/ripple/resolve, EDL view)")
 def _check_p37_timeline(rec, quiet, feed, A, tmp):
     from mt.engine.timeline2_selftest import run_p37

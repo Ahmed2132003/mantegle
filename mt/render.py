@@ -124,8 +124,28 @@ def preflight_cfg(cfg, need_video=True):
     _WARNED.clear()                                   # each render reports its own problems once
     cfg = copy.deepcopy(cfg)
     v = cfg.get("video")
-    if need_video and (not v or not os.path.isfile(str(v))):
+    has_tl = isinstance(cfg.get("timeline"), dict)
+    if need_video and not has_tl and (not v or not os.path.isfile(str(v))):
         raise ValueError(f"video file not found: {v}")
+    if has_tl:                                       # P38: a clip whose source is gone is dropped, the rest still renders
+        from mt import timeline as _TL
+        try:
+            _tl = _TL.normalise(cfg["timeline"])
+        except _TL.TimelineError as e:
+            raise ValueError(f"the timeline is not valid: {e}")
+        for _t in _tl["tracks"]:                     # speed is P39: a clip that asks for it stops here instead of rendering wrong
+            for _c in _t["clips"]:
+                if abs(float(_c.get("speed", 1.0)) - 1.0) > 1e-9:
+                    raise ValueError(f"clip '{_c['id']}' asks for speed {_c['speed']} - clip speed is not supported yet "
+                                     f"(P39), set it to 1 or wait for that part")
+        kept = []
+        for _t in _tl["tracks"]:
+            _c = [c for c in _t["clips"] if os.path.isfile(str(c["src"]))]
+            if len(_c) != len(_t["clips"]):
+                _warn(f"timeline: {len(_t['clips']) - len(_c)} clip(s) on track '{_t['id']}' have a missing source - skipped")
+            _t["clips"] = _c
+            kept.append(_t)
+        cfg["timeline"] = {"version": _tl["version"], "tracks": kept}
     cfg["layers"] = [L for L in cfg.get("layers", []) if _img_ok(L.get("path"), "template layer")]
     cfg["elements"] = [e for e in cfg.get("elements", []) if _img_ok(e.get("path"), "element")]
     cfg["video_layers"] = [x for x in cfg.get("video_layers", []) if _vid_ok(x.get("path"), "video layer")]
@@ -296,6 +316,174 @@ def _build_items(cfg, duration):
     return items
 
 
+# ---- P38: multi-clip timeline ------------------------------------------------------------------------------------
+def render_timeline(cfg, duration=None):
+    """The timeline the render composes, or None. None means: no cfg["timeline"] (the legacy single video), an empty one, or
+    one that is exactly the legacy single clip, so a job that was merely upgraded still renders the identical command."""
+    raw = (cfg or {}).get("timeline")
+    if not isinstance(raw, dict):
+        return None
+    from mt.timeline import normalise
+    tl = normalise(raw)                     # TimelineError on a broken timeline: the caller reports it
+    if not tl["tracks"]:
+        return None
+    if _is_legacy_timeline(tl, cfg, duration):
+        return None
+    return tl
+
+
+def _is_legacy_timeline(tl, cfg, duration=None):
+    """One video track, one clip, at 0 from source 0 at speed 1, on cfg["video"], covering the whole source: the legacy path
+    already renders exactly that, so the timeline is not used."""
+    if len(tl["tracks"]) != 1 or tl["tracks"][0]["kind"] != "video" or len(tl["tracks"][0]["clips"]) != 1:
+        return False
+    c = tl["tracks"][0]["clips"][0]
+    if abs(float(c["start"])) > 1e-9 or abs(float(c["in"])) > 1e-9 or abs(float(c.get("speed", 1.0)) - 1.0) > 1e-9:
+        return False
+    if not cfg.get("video"):
+        return False
+    if os.path.normcase(os.path.abspath(str(c["src"]))) != os.path.normcase(os.path.abspath(str(cfg["video"]))):
+        return False
+    return duration is None or float(c["out"]) >= float(duration) - 1e-3
+
+
+def _timeline_probe_src(tl, cfg=None):
+    """The file to probe for fps/audio of a timeline job: cfg["video"] when it exists, else the first video-track clip."""
+    v = (cfg or {}).get("video")
+    if v and os.path.isfile(str(v)):
+        return v
+    for track in (tl or {}).get("tracks", []):
+        if track["kind"] == "video":
+            for clip in track["clips"]:
+                if os.path.isfile(str(clip["src"])):
+                    return clip["src"]
+    return None
+
+
+def _timeline_default_info(cfg, tl):
+    """info for a timeline that has no video source at all (images only): 30 fps, the timeline's own length."""
+    from fractions import Fraction
+    from mt.timeline import duration as _tl_duration
+    box = cfg["video_box"]
+    return {"w": box["w"], "h": box["h"], "fps": Fraction(30), "duration": _tl_duration(tl) or 0.0, "audio": False}
+
+
+def _src_has_audio(path):
+    """True when the file has an audio stream (ffprobe, tolerant: an unreadable file counts as no audio)."""
+    from mt.common import FFPROBE
+    try:
+        r = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                            "-of", "csv=p=0", str(path)], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        return r.returncode == 0 and bool(r.stdout.strip())
+    except Exception:
+        return False
+
+
+def timeline_sources(tl, fps_s):
+    """([(src, extra_input_args)] in first-use order, {srcs with audio}) for a timeline. An image track's source is looped for
+    the length of its clip; every other source is a plain input."""
+    srcs, audio = [], set()
+    for track in tl["tracks"]:
+        for clip in track["clips"]:
+            src = clip["src"]
+            if any(src == s for s, _ in srcs):
+                continue
+            extra = []
+            if track["kind"] == "image":
+                extra = ["-loop", "1", "-framerate", fps_s, "-t", f"{_clip_len(clip):.3f}"]
+            srcs.append((src, extra))
+            if track["kind"] != "image" and _src_has_audio(src):
+                audio.add(src)
+    return srcs, audio
+
+
+def _clip_len(clip):
+    return (float(clip["out"]) - float(clip["in"])) / float(clip.get("speed", 1.0) or 1.0)
+
+
+def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration):
+    """The filter graph of a timeline: (fragment, video_label, audio_label or None).
+    Video: every track is a black frame of the whole duration with its clips overlaid at their start time, so a gap is black by
+    construction, and the tracks are overlaid in list order (later track on top). Audio: every clip that has sound is trimmed,
+    delayed to its start time and mixed, so a gap is silence. Clips are scaled into the video box per cfg["video_box"]["mode"]."""
+    from mt.timeline import clip_end
+    bw, bh = box["w"], box["h"]
+    mode = box.get("mode", "fit")
+    scale = (f"scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh}" if mode == "fill"
+             else f"scale={bw}:{bh}:force_original_aspect_ratio=decrease,"
+                  f"pad={bw}:{bh}:(ow-iw)/2:(oh-ih)/2:color=black")
+    frag, vs, auds = [], [], []
+    D = f"{float(duration):.3f}"
+    for ti, track in enumerate(tl["tracks"]):
+        if track["kind"] in ("video", "image"):
+            cur = f"tlb{ti}"
+            if not vs:                       # the bottom video track is the base: its gaps are black
+                frag.append(f"color=c=black:s={bw}x{bh}:r={fps_s}:d={D},format=yuv420p[{cur}]")
+            else:                            # a higher track is transparent outside its clips, so the tracks below show through
+                frag.append(f"color=c=black@0.0:s={bw}x{bh}:r={fps_s}:d={D},format=yuva420p[{cur}]")
+            for ci, clip in enumerate(track["clips"]):
+                i = idx[clip["src"]]
+                seg = f"tls{ti}_{ci}"
+                if track["kind"] == "image":
+                    chain = f"fps={fps_s},{scale},setsar=1,format=yuv420p"
+                else:
+                    chain = (f"trim=start={float(clip['in']):.6f}:end={float(clip['out']):.6f},setpts=PTS-STARTPTS,"
+                             f"fps={fps_s},{scale},setsar=1,format=yuv420p")
+                frag.append(f"[{i}:v]{chain},setpts=PTS+{float(clip['start']):.6f}/TB[{seg}]")
+                nxt = f"tlo{ti}_{ci}"
+                frag.append(f"[{cur}][{seg}]overlay=0:0:eof_action=pass:"
+                            f"enable='between(t,{float(clip['start']):.6f},{clip_end(clip):.6f})'[{nxt}]")
+                cur = nxt
+            vs.append(cur)
+        for ci, clip in enumerate(track["clips"]):
+            if clip["src"] not in audio_srcs:
+                continue
+            i = idx[clip["src"]]
+            seg = f"tla{ti}_{ci}"
+            ms = int(round(float(clip["start"]) * 1000))
+            frag.append(f"[{i}:a]atrim=start={float(clip['in']):.6f}:end={float(clip['out']):.6f},asetpts=PTS-STARTPTS,"
+                        f"aformat=sample_rates=48000:channel_layouts=stereo,adelay=delays={ms}:all=1[{seg}]")
+            auds.append(seg)
+    if not vs:
+        frag.append(f"color=c=black:s={bw}x{bh}:r={fps_s}:d={D},format=yuv420p[tlv]")
+        vlab = "tlv"
+    else:
+        cur = vs[0]
+        for k, other in enumerate(vs[1:], 1):
+            frag.append(f"[{cur}][{other}]overlay=0:0:eof_action=pass:format=auto[tlv{k}]")
+            cur = f"tlv{k}"
+        frag.append(f"[{cur}]null[tlv]")
+        vlab = "tlv"
+    if not auds:
+        return ";".join(frag), vlab, None
+    if len(auds) == 1:
+        frag.append(f"[{auds[0]}]apad=whole_dur={D},atrim=0:{D}[tla]")
+    else:
+        frag.append("".join(f"[{a}]" for a in auds)
+                    + f"amix=inputs={len(auds)}:duration=longest:dropout_transition=0:normalize=0,"
+                      f"apad=whole_dur={D},atrim=0:{D}[tla]")
+    return ";".join(frag), vlab, "tla"
+
+
+def timeline_frame(tl, t, size=None):
+    """The RGB frame a timeline shows at timeline second t: the topmost video/image clip playing then, or black (a gap).
+    Used by render_still so a still matches what the render draws at that instant."""
+    from mt.timeline import clip_at
+    for track in reversed(tl["tracks"]):
+        if track["kind"] not in ("video", "image"):
+            continue
+        clip = clip_at(tl, track["id"], t)
+        if clip is None:
+            continue
+        if track["kind"] == "image":
+            try:
+                return Image.open(clip["src"]).convert("RGB")
+            except Exception:
+                return None
+        return _frame_at(clip["src"], float(clip["in"]) + (float(t) - float(clip["start"])) * float(clip.get("speed", 1.0)))
+    return None
+
+
 def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
     W, H = cfg["canvas"]
     box = cfg["video_box"]
@@ -325,8 +513,8 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
     if blur4:
         from mt.templates.t4.base import t4_blur_filter
         bg_f = f"[rb]{t4_blur_filter(blur4)}[bg]"                              # input 0 stays an unused solid colour (keeps input numbering)
-    # input 1: source video
-    cmd += ["-i", cfg["video"]]
+    # input 1: source video (a timeline job without cfg["video"] uses its first video clip here; the timeline's own inputs follow)
+    cmd += ["-i", cfg.get("video") or _timeline_probe_src(render_timeline(cfg) if isinstance(cfg.get("timeline"), dict) else None, cfg)]
     # input 2: overlay frames (texts/captions/cards) pre-rendered by Python into a lossless alpha file
     cmd += ["-i", overlay_path]
     # inputs 3..: timed video layers (screen recordings, b-roll...)
@@ -362,19 +550,42 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
     bw, bh = box["w"], box["h"]
     vw, vh = info["w"], info["h"]
     ns = 1 + len(splits)
-    edl = render_edl(cfg, info)              # P28A: None = no EDL -> the command below is byte-identical to before
-    vin, ed_f, ea = "[1:v]", "", None
+    # P38: cfg["timeline"] -> the base video is the composed timeline instead of input 1. Its inputs are appended after every
+    # other input, so with no timeline the command below is byte-identical to before.
+    tl = render_timeline(cfg, info.get("duration"))
+    tl_f, tl_audio = None, False
+    if tl is not None:
+        _tl_idx = sum(1 for _x in cmd if _x == "-i")
+        _tl_srcs, _tl_audio = timeline_sources(tl, fps_s)
+        _idx = {}
+        for _src, _extra in _tl_srcs:
+            _idx[_src] = sum(1 for _x in cmd if _x == "-i")
+            cmd += _extra + ["-i", _src]
+        tl_f, tl_v, tl_a = timeline_filter(tl, _idx, fps_s, box, _tl_audio, duration)
+    edl = None if tl is not None else render_edl(cfg, info)   # the timeline and the EDL are not mixed: timeline wins
+    vin, ed_f, ea = ("[" + tl_v + "]" if tl is not None else "[1:v]"), "", None
+    if tl is not None and tl_a:
+        ea = tl_a
     if edl is not None:
         ed_f, ea = edl_filter(edl, fps, fps_s, info["audio"], info.get("duration"))
         vin = "[edv]"
-    if ns > 1 or blur4:
+    if tl is not None:                       # the timeline already delivers box-sized, fps-normalised frames
+        src = (f"{vin}split={ns + (1 if blur4 else 0)}" + "".join(f"[r{i}]" for i in range(ns))
+               + ("[rb]" if blur4 else "")) if (ns > 1 or blur4) else f"{vin}null[r0]"
+        v_f = "[r0]setsar=1,format=yuv420p[v]"
+        ox, oy = box["x"], box["y"]
+        if tl_f:
+            pass
+    elif ns > 1 or blur4:
         src = (f"{vin}fps={fps_s},setpts=PTS-STARTPTS,split={ns + (1 if blur4 else 0)}"
                + "".join(f"[r{i}]" for i in range(ns)) + ("[rb]" if blur4 else ""))
     else:
         src = f"{vin}fps={fps_s},setpts=PTS-STARTPTS[r0]"
     if ed_f:
         src = f"{ed_f};{src}"
-    if box.get("mode", "fit") == "fill":
+    if tl is not None:
+        pass
+    elif box.get("mode", "fit") == "fill":
         v_f = (f"[r0]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},"
                f"setsar=1[v]")
         ox, oy = box["x"], box["y"]
@@ -393,7 +604,7 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
         if _rf:
             _vf, ox, oy = _rf
             v_f = f"[r0]{_vf}[v]"
-    fc = f"{bg_f};{src};{v_f};[bg][v]overlay={ox}:{oy}[base0]"
+    fc = (f"{tl_f};" if tl_f else "") + f"{bg_f};{src};{v_f};[bg][v]overlay={ox}:{oy}[base0]"
     cur = "base0"
     if splits:
         n = len(splits)
@@ -496,7 +707,7 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
             cmd += audio_args(_ex)
         else:
             cmd += _ag["post"]
-    elif info["audio"]:
+    elif info["audio"] or tl_audio:
         amap = f"[{ea}]" if ea else "1:a:0"
         if _ex:
             from mt.engine.export import audio_args
@@ -595,8 +806,8 @@ def _edl_video_layers(cfg):
     """P28B: remap cfg["video_layers"] start/end to OUTPUT times, once, before the proxies are cut and before build_ffmpeg_cmd
     reads their enable windows. Sets cfg["_edl_vl"] so build_items does not remap the same windows a second time."""
     layers = cfg.get("video_layers") or []
-    if not layers or cfg.get("_edl_vl"):
-        return
+    if not layers or cfg.get("_edl_vl") or isinstance(cfg.get("timeline"), dict):
+        return                              # P38: a timeline already places the layers' window in timeline time
     from mt.edl import remap_cfg_timing
     edl = render_edl(cfg, probe(cfg["video"]))
     if edl is None:
@@ -737,9 +948,10 @@ def render(cfg):
         if cfg["template_id"] == 3 and cfg.get("video_layers"):       # T3: video layers with place "side" become baked cards beside the frame
             from mt.templates.t3.layout import t3_split_side_video_layers
             cfg["video_layers"], cfg["_t3_side_vl"] = t3_split_side_video_layers(cfg)
-        pre = prepare_video_layers(cfg, probe(cfg["video"]), tmp) if cfg.get("video_layers") else None
+        _psrc = _timeline_probe_src(render_timeline(cfg) if isinstance(cfg.get("timeline"), dict) else None, cfg)
+        pre = prepare_video_layers(cfg, probe(_psrc), tmp) if cfg.get("video_layers") else None
         _hook = get_template(cfg).get("prepare_layers")      # only Template 2 registers one (t2_prepare_card_layers); render.py must not import template code
-        cards = _hook(cfg, probe(cfg["video"]), tmp) if _hook and cfg["template_id"] in (2, 3, 5) else []
+        cards = _hook(cfg, probe(_psrc), tmp) if _hook and cfg["template_id"] in (2, 3, 5) else []
         if pre is not None or cards:
             cfg["video_layers"] = (pre or []) + cards      # floating video cards last = on top
         if ctx is not None:
@@ -762,10 +974,24 @@ def render(cfg):
 def _render(cfg):
     ctx = _engine_ctx()
     _require_ffmpeg()
-    info = probe(cfg["video"])
+    tl = render_timeline(cfg) if isinstance(cfg.get("timeline"), dict) else None      # P38: multi-clip composition
+    _src0 = _timeline_probe_src(tl, cfg) if tl is not None else cfg["video"]
+    info = probe(_src0) if _src0 else _timeline_default_info(cfg, tl)
     W, H = cfg["canvas"]
     duration = info["duration"]
-    edl = render_edl(cfg, info)                  # P28A: the cut sets the output length
+    if tl is not None and not any(t["clips"] for t in tl["tracks"]):
+        msg = "the timeline keeps no clip - nothing to render"
+        if ctx is not None:
+            raise RuntimeError(msg)
+        raise SystemExit("[!] " + msg)
+    if tl is not None:                           # now that the source length is known, a timeline that IS the legacy clip is skipped
+        tl = render_timeline(cfg, info["duration"])
+    if tl is not None:
+        from mt.timeline import duration as _tl_duration
+        duration = _tl_duration(tl)
+        edl = None
+    else:
+        edl = render_edl(cfg, info)              # P28A: the cut sets the output length
     if edl is not None:
         if not edl:
             msg = "the edit list (edl) keeps no part of the video - nothing to render"
@@ -783,7 +1009,7 @@ def _render(cfg):
         ctx.out_duration = duration
 
     print("\nPreparing texts, captions and elements...")
-    items = build_items(cfg, info["duration"], edl)      # P28B: every item is in output time
+    items = build_items(cfg, duration if tl is not None else info["duration"], edl)   # P28B: every item is in output time
     print(f"   {len(items)} timeline items ready.")
 
     out_path = cfg["output"]
@@ -935,8 +1161,12 @@ def render_still(cfg, out_png, t=0.5):
     cfg["template_id"] = get_template(cfg)["id"]
     cfg["_t3_still_t"] = t               # Template 3 layout: which layout state to preview
     cfg["_t2_still"] = True              # video cards are drawn as Items (first frame) in a still
-    info = probe(cfg["video"]) if cfg.get("video") and os.path.isfile(str(cfg["video"])) else None
-    edl = render_edl(cfg, info) if info else None           # P28B: the frame-snapped EDL the render would use
+    tl = render_timeline(cfg) if isinstance(cfg.get("timeline"), dict) else None        # P38: a still of the timeline
+    _src0 = _timeline_probe_src(tl, cfg) if tl is not None else (cfg.get("video") if cfg.get("video") else None)
+    info = probe(_src0) if _src0 and os.path.isfile(str(_src0)) else (_timeline_default_info(cfg, tl) if tl else None)
+    if tl is not None and info is not None:
+        tl = render_timeline(cfg, info["duration"])
+    edl = render_edl(cfg, info) if (info and tl is None) else None      # P28B: the frame-snapped EDL the render would use
     src_t = None
     if edl is not None:
         src_t = edl.out_to_src(min(float(t), max(0.0, edl.out_duration - 1e-6)))
@@ -958,8 +1188,13 @@ def render_still(cfg, out_png, t=0.5):
             img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
         box = cfg["video_box"]
         bw, bh = box["w"], box["h"]
-        frame = (_frame_at(cfg.get("video"), src_t) if src_t is not None else _first_frame(cfg.get("video"))) \
-            or Image.new("RGB", (max(2, bw), max(2, bh)), (128, 128, 128))
+        if tl is not None:
+            from mt.timeline import duration as _tl_duration
+            frame = timeline_frame(tl, min(float(t), max(0.0, _tl_duration(tl) - 1e-6)))
+            frame = frame or Image.new("RGB", (max(2, bw), max(2, bh)), (0, 0, 0))       # a gap is black
+        else:
+            frame = (_frame_at(cfg.get("video"), src_t) if src_t is not None else _first_frame(cfg.get("video"))) \
+                or Image.new("RGB", (max(2, bw), max(2, bh)), (128, 128, 128))
         if cfg.get("template_id") == 5 and cfg.get("_t4_blur"):                # Template 4 blur backdrop: blurred cover copy of the frame
             from mt.templates.t4.base import t4_blur_still
             img = t4_blur_still(frame, W, H, cfg["_t4_blur"])
@@ -981,7 +1216,11 @@ def render_still(cfg, out_png, t=0.5):
             frac = max(0.0, min(1.0, t / float(out_dur or 5.0)))
             sp = Image.open(ph["path"]).convert("RGBA")
             img.alpha_composite(sp, (int(ph["cx0"] + (ph["cx1"] - ph["cx0"]) * frac - sp.width / 2.0), ph["y"]))
-        items = build_items(cfg, info["duration"] if info else 5.0, edl)      # P28B: items in output time
+        _idur = info["duration"] if info else 5.0
+        if tl is not None:
+            from mt.timeline import duration as _tl_duration
+            _idur = _tl_duration(tl)
+        items = build_items(cfg, _idur, edl)      # P28B: items in output time
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         for it in items:
             if it.start <= t < it.end:
