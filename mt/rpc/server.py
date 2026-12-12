@@ -533,6 +533,72 @@ def _track_reframe(srv, p):
         path, sample_fps=float(sample_fps), smooth=smooth, on_event=ev))
 
 
+# ---- b-roll suggestions (P35, additive; docs/RPC.md) --------------------------------------------------------------
+def _broll_provider(srv, spec):
+    """{kind: 'local', root, tags?} | {kind: 'pexels', key_file?, cache_dir?, min_interval?} -> provider object."""
+    from mt.ai import broll as B
+    if not isinstance(spec, dict):
+        raise _err("INVALID_ARGUMENT", "'provider' must be an object", {"param": "provider"})
+    kind = str(spec.get("kind", "")).strip().lower()
+    if kind == "local":
+        root = spec.get("root")
+        if not isinstance(root, str) or not root:
+            raise _err("INVALID_ARGUMENT", "'provider.root' must be a folder", {"param": "provider"})
+        tags = spec.get("tags")
+        if tags is not None and not isinstance(tags, dict):
+            raise _err("INVALID_ARGUMENT", "'provider.tags' must be an object", {"param": "provider"})
+        return B.LocalFolderProvider(root, tags=tags)
+    if kind == "pexels":
+        key_file = spec.get("key_file")
+        if key_file is not None and not isinstance(key_file, str):
+            raise _err("INVALID_ARGUMENT", "'provider.key_file' must be a path", {"param": "provider"})
+        return B.PexelsProvider(key_file=key_file, cache_dir=srv.cache_dir({}),
+                                min_interval=float(spec.get("min_interval", 1.0) or 1.0))
+    raise _err("INVALID_ARGUMENT", "'provider.kind' must be 'local' or 'pexels'", {"param": "provider"})
+
+
+@rpc_method("suggest_broll")
+def _suggest_broll(srv, p):
+    """Keyword-driven b-roll suggestions per cue (mt.ai.broll.suggest_broll). Never touches the network unless the caller
+    picks the pexels provider; the key is read from a file outside the repo or PEXELS_API_KEY."""
+    from mt.ai import broll as B
+    words = p.get("words")
+    srt = p.get("srt")
+    if words is not None and not isinstance(words, (dict, str)):
+        raise _err("INVALID_ARGUMENT", "'words' must be a words.json object or its path", {"param": "words"})
+    if srt is not None and not isinstance(srt, str):
+        raise _err("INVALID_ARGUMENT", "'srt' must be an SRT path or its text", {"param": "srt"})
+    if words is None and srt is None:
+        raise _err("INVALID_ARGUMENT", "pass 'words' or 'srt'", {"param": "words"})
+    if isinstance(words, str) or isinstance(srt, str):
+        import os
+        for v in (words, srt):
+            if isinstance(v, str) and os.path.isfile(v):
+                with open(v, encoding="utf-8") as f:
+                    if v is words:
+                        words = json.load(f)
+                    else:
+                        srt = f.read()
+    cues = B.cues_from_words((words or {}).get("words") or []) if isinstance(words, dict) else B.cues_from_srt(srt)
+    provider = _broll_provider(srv, p.get("provider") or {"kind": "local", "root": "."})
+    per_cue = p.get("per_cue", 3)
+    if isinstance(per_cue, bool) or not isinstance(per_cue, int) or not (1 <= per_cue <= 20):
+        raise _err("INVALID_ARGUMENT", "'per_cue' must be 1..20", {"param": "per_cue"})
+    return {"version": B.BROLL_VERSION, "cues": len(cues),
+            "suggestions": B.suggest_broll(cues, provider, per_cue=per_cue)}
+
+
+@rpc_method("download_broll")
+def _download_broll(srv, p):
+    """Downloads one candidate into the project cache and records its attribution (mt.ai.broll.download_broll)."""
+    from mt.ai import broll as B
+    cand = p.get("candidate")
+    if not isinstance(cand, dict):
+        raise _err("INVALID_ARGUMENT", "'candidate' must be a candidate object", {"param": "candidate"})
+    out = B.download_broll(cand, srv.cache_dir(p))
+    return {"file": out["file"], "record": out["record"]}
+
+
 # ---- punch-in zoom suggestions (P32, additive; docs/RPC.md) -------------------------------------------------------
 @rpc_method("suggest_zoom", slow=False)
 def _suggest_zoom(srv, p):

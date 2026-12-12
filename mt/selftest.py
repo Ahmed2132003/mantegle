@@ -4596,3 +4596,9 @@ def _check_p32_zoom(rec, quiet, feed, A, tmp):
 def _check_p33_audio(rec, quiet, feed, A, tmp):
     from mt.engine.audio_selftest import run_p33
     run_p33(rec, A, tmp)
+
+
+@selftest_check("P35: b-roll suggester (keywords, cues, local + Pexels providers, cache, attribution)")
+def _check_p35_broll(rec, quiet, feed, A, tmp):
+    from mt.engine.broll_selftest import run_p35
+    run_p35(rec)

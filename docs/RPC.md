@@ -39,6 +39,8 @@ cancelled and awaited, exit code 0.
 | suggest_cuts | `path`, `words?`, `params?`, `fillers?`, `cache_dir?` | cut suggestions dict |
 | track_reframe | `path`, `sample_fps?`, `smooth?` | face-track dict (keyframes) |
 | suggest_zoom | `words?`, `media?`, `strength?`, `audio?`, `duration?` | zoom suggestions (moments + keyframes) |
+| suggest_broll | `words?`/`srt?`, `provider?`, `per_cue?` | b-roll suggestions per cue |
+| download_broll | `candidate`, `cache_dir?` | `{file, record}` (downloads + attribution) |
 | list_models | `cache_dir?` | `{models: [{name, size_mb, installed, path\|null}], models_dir, ai_installed}` |
 | download_model | `model` (tiny\|base\|small\|medium), `cache_dir?` | `{model, path, size_mb, installed, already_installed}` |
 | transcribe | `media`, `language=auto\|ar\|en`, `model=base`, `device=auto\|cpu\|cuda`, `word_timestamps=true`, `initial_prompt?`, `out_dir?`, `cache_dir?` | `{words_path, srt_path, language, duration, model, n_words}` |
@@ -65,6 +67,19 @@ Saved styles are the `templates/*.json` files that `mt.ask.maybe_save_template` 
   `{path, status: "ok" | "warning" | "invalid", issues}`. I/O failures are `TEMPLATE_WRITE_FAILED`.
 - `list_fonts`: `{fonts: [{name, file, path}]}` for the font files in the `fonts` folder (`mt.fonts.list_local_fonts`, same order);
   `name` is the file stem. System fonts are not listed; a font field also accepts a font name or a path.
+
+## B-roll suggestions (added in P35, protocol_version stays 1)
+`suggest_broll {words?|srt?, provider?, per_cue?}` turns the transcript into cues (a pause or a sentence end closes a cue),
+extracts scored keywords per cue (Arabic and English stopword lists, unigrams and adjacent bigrams, deterministic) and asks a
+provider for candidates: `{version, cues, suggestions: [{start, end, query, candidates}]}`.
+- `provider` is `{kind: "local", root, tags?}` (file names plus an optional tags.json, no network) or
+  `{kind: "pexels", key_file?, min_interval?}`. The Pexels key is NEVER in the repo: `key_file` points outside it, or set
+  PEXELS_API_KEY. Responses are cached under `<cache_dir>/broll_cache/` for a day and calls are spaced by `min_interval`.
+- A candidate is `{id, thumb, preview_url, license, duration, source, credit}`; the license and the credit are required and
+  travel with it everywhere. A candidate without a license is refused (`NO_LICENSE`).
+- `download_broll {candidate, cache_dir?}` saves the file under `<cache_dir>/broll/` and appends `{file, id, source, license,
+  credit, url, downloaded_at}` to `<cache_dir>/broll/attribution.json`, keyed by id so a repeat download does not duplicate
+  the record. That file is the attribution record a published clip needs.
 
 ## Punch-in zoom suggestions (added in P32, protocol_version stays 1)
 `suggest_zoom {words?, media?, strength?, audio?, duration?}` returns `{version, strength, preset, moments, keyframes}`.
