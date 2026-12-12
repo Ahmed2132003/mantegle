@@ -92,6 +92,7 @@ export interface GestureOptions {
   markers: readonly Marker[];
   flags: TrackFlagMap;
   snap?: boolean;
+  destinationTrackId?: string;
   /** A locked track refuses every edit; a muted track still edits (mute is a render flag, not an edit lock). */
 }
 
@@ -113,14 +114,16 @@ export function dragCommand(
   const targets = snapTargetsFor(timeline, o.playhead, o.markers, [clipId]);
   const threshold = o.snap === false ? 0 : snapThreshold(o.view);
   if (mode === 'move') {
+    const destination = o.destinationTrackId === undefined ? track : TL.findTrack(timeline, o.destinationTrackId);
+    if (destination.kind !== track.kind || !isEditable(o.flags, destination.id)) return null;
     const start = Math.max(0, clip.start + delta);
     const hit = findSnap(start, targets, threshold);
     const start2 = hit ? hit.time : start;
     const hitEnd = findSnap(start2 + TL.clipLength(clip), targets, threshold);
     const finalStart = hitEnd && !hit ? hitEnd.time - TL.clipLength(clip) : start2;
     const rounded = Math.round(Math.max(0, finalStart) * 1e6) / 1e6;
-    if (Math.abs(rounded - clip.start) < 1e-9) return null;
-    return moveClip(clipId, rounded);
+    if (destination.id === track.id && Math.abs(rounded - clip.start) < 1e-9) return null;
+    return moveClip(clipId, rounded, destination.id);
   }
   const side: 'in' | 'out' = mode === 'start' ? 'in' : 'out';
   const edge = mode === 'start' ? clip.start + delta : TL.clipEnd(clip) + delta;
@@ -152,11 +155,12 @@ export function splitAtPlayheadCommands(
     const end = TL.clipEnd(found.clip);
     if (!(playhead > start + 1e-6 && playhead < end - 1e-6)) continue;
     const cmd = splitClip(id, playhead);
-    out.push(cmd);
     try {
-      cur = cmd.recipe.length === 0 ? cur : applyCommand(cur, cmd);
+      cur = applyCommand(cur, cmd);
+      out.push(cmd);
     } catch {
-      break;
+      // The playhead may hit an edge closer than the engine's minimum clip duration.
+      continue;
     }
   }
   return out;

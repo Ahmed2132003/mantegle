@@ -1,7 +1,7 @@
 // Multi-track timeline UI (P43B): lanes for the video/audio/overlay tracks, drag and trim handles, a playhead, markers, zoom and
 // per-track mute/lock. Every edit goes through the P43A commands (trackEdit.ts builds them), so each gesture is one undo step.
 // The component is deliberately thin: the rules live in trackEdit.ts and are tested there.
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as TL from '../../engine-ts/timeline';
@@ -10,6 +10,7 @@ import type { TimelineCommand } from '../store/timelineCommands';
 import { LANE_HEIGHT, RULER_HEIGHT, TRIM_HANDLE_PX } from './trackEdit';
 import type { DragMode, Marker, TrackFlagMap } from './trackEdit';
 import {
+  applyCommand,
   dragCommand,
   hitTest,
   laneAt,
@@ -38,6 +39,8 @@ export interface TimelineV2Props {
   onFlags?(f: TrackFlagMap): void;
   /** Runs one command (the app passes projectStore.edit; a test passes a spy). */
   onCommand(cmd: TimelineCommand): void;
+  onUndo?(): void;
+  onRedo?(): void;
   /** Controlled selection (P44B): the app keeps it so the inspector can follow it. Omit for the internal one. */
   selection?: readonly string[];
   onSelection?(ids: readonly string[]): void;
@@ -55,6 +58,8 @@ export function TimelineV2({
   onView,
   onFlags,
   onCommand,
+  onUndo,
+  onRedo,
   selection: controlledSelection,
   onSelection,
 }: TimelineV2Props) {
@@ -79,7 +84,13 @@ export function TimelineV2({
     },
     [controlledSelection, onSelection, selection],
   );
-  const drag = useRef<{ clipId: string; mode: DragMode; x0: number; moved: boolean } | null>(null);
+  const drag = useRef<(() => void) | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const latest = useRef({ timeline, flags });
+  latest.current = { timeline, flags };
+  const [drop, setDrop] = useState<{ trackId: string; clip: Clip } | null>(null);
+  const [rejected, setRejected] = useState(false);
+  useEffect(() => () => drag.current?.(), []);
   const lanesHeight = timeline.tracks.length * LANE_HEIGHT;
   const range = visibleRange(v, width, duration);
   const step = rulerStep(v.pxPerSec);
@@ -91,17 +102,21 @@ export function TimelineV2({
   };
 
   const onRulerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    root.current?.focus({ preventScroll: true });
     onSeek?.(seekFromEvent(e));
   };
 
-  // The drag lives on window while it runs (the same pattern as the P30 timeline): the pointer may leave the lane, and the
-  // closure keeps the timeline/view it started with, so every emitted command is computed against a consistent state.
+  // Show a validated drop during drag, then write a single undoable command on release.
   const onLaneDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
+    if (e.button !== 0 || drag.current) return;
+    root.current?.focus({ preventScroll: true });
+    setRejected(false);
+    const source = e.currentTarget;
+    const rect = source.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top + RULER_HEIGHT;
     const hit = hitTest(timeline, x, y, v);
-    if (!hit || !hit.clip) {
+    if (!hit?.clip) {
       setSelection([]);
       onSeek?.(Math.max(0, (x + v.scrollLeft) / v.pxPerSec));
       return;
@@ -109,30 +124,53 @@ export function TimelineV2({
     const clipId = hit.clip.id;
     const mode: DragMode = hit.zone ?? 'move';
     setSelection((sel) => (e.shiftKey ? toggleSelection({ ids: [...sel] }, clipId, true).ids : [clipId]));
-    let last = x;
-    const move = (ev: PointerEvent | MouseEvent): void => {
-      const dx = ev.clientX - last;
-      if (Math.abs(dx) < 2) return;
-      const cmd = dragCommand(timeline, clipId, mode, dx, {
-        view: v,
-        playhead,
-        markers,
-        flags,
-        snap: !(ev as MouseEvent).altKey,
-      });
-      if (cmd) {
-        onCommand(cmd);
-        last = ev.clientX;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const pointer = e.pointerId;
+    const candidate = (ev: PointerEvent): TimelineCommand | null => {
+      if (timeline !== latest.current.timeline) return null;
+      if (Math.abs(ev.clientX - x0) < 2 && Math.abs(ev.clientY - y0) < 2) return null;
+      const dest = laneAt(timeline, ev.clientY - source.getBoundingClientRect().top + RULER_HEIGHT);
+      if (mode === 'move' && !dest) return null;
+      if (mode === 'move' && dest && dest.id !== hit.track.id &&
+          (dest.kind !== hit.track.kind || latest.current.flags[dest.id]?.locked)) {
+        throw new Error('invalid destination');
       }
+      return dragCommand(timeline, clipId, mode, ev.clientX - x0, {
+        view: v, playhead, markers, flags: latest.current.flags, snap: !ev.altKey,
+        destinationTrackId: mode === 'move' ? dest?.id : undefined,
+      });
     };
-    const up = (): void => {
-      window.removeEventListener('pointermove', move as EventListener);
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      try {
+        const cmd = candidate(ev);
+        if (!cmd) { setDrop(null); return; }
+        const edited = TL.findClip(applyCommand(timeline, cmd), clipId);
+        setDrop({ trackId: edited.track.id, clip: edited.clip });
+      } catch { setDrop(null); }
+    };
+    const clean = () => {
+      window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', cancel);
       drag.current = null;
     };
-    drag.current = { clipId, mode, x0: x, moved: false };
-    window.addEventListener('pointermove', move as EventListener);
+    const cancel = () => { clean(); setDrop(null); };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      cancel();
+      try {
+        const cmd = candidate(ev);
+        if (cmd) { applyCommand(timeline, cmd); onCommand(cmd); }
+      } catch { setRejected(true); }
+    };
+    drag.current = clean;
+    window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', cancel);
   };
 
   const onSplit = () => {
@@ -148,7 +186,23 @@ export function TimelineV2({
 
   return (
     <div
+      ref={root}
+      tabIndex={0}
+      role="region"
+      aria-label={t('panel.timeline')}
       data-testid="timeline-v2"
+      onKeyDown={(e) => {
+        if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return;
+        const mod = e.ctrlKey || e.metaKey;
+        if (e.code === 'Escape' && drag.current) { drag.current(); setDrop(null); return; }
+        if (!e.altKey && mod && (e.code === 'KeyZ' || e.code === 'KeyY')) {
+          const action = e.shiftKey || e.code === 'KeyY' ? onRedo : onUndo;
+          if (action) { e.preventDefault(); action(); }
+        } else if (!mod && !e.altKey && !e.repeat && selection.length > 0) {
+          if (e.code === 'KeyS') { e.preventDefault(); onSplit(); }
+          if (e.code === 'Delete') { e.preventDefault(); onRippleDelete(); }
+        }
+      }}
       style={{ width, height, position: 'relative', overflow: 'hidden', userSelect: 'none' }}
       onWheel={(e) => {
         if (!e.ctrlKey) return;
@@ -192,7 +246,7 @@ export function TimelineV2({
                 opacity: f.muted ? 0.45 : 1,
               }}
             >
-              <div style={{ position: 'absolute', left: 4, top: 2, fontSize: 10 }}>
+              <div style={{ position: 'absolute', left: 4, top: 2, fontSize: 10, zIndex: 1 }}>
                 {track.id} · {track.kind}
                 <button
                   type="button"
@@ -215,6 +269,11 @@ export function TimelineV2({
                   {f.locked ? '🔒' : '🔓'}
                 </button>
               </div>
+              {drop?.trackId === track.id ? (
+                <div style={{ opacity: 0.6, pointerEvents: 'none' }}>
+                  <ClipBox clip={drop.clip} view={v} selected locked={false} ghost />
+                </div>
+              ) : null}
               {track.clips.map((clip) => (
                 <ClipBox
                   key={clip.id}
@@ -228,17 +287,20 @@ export function TimelineV2({
           );
         })}
       </div>
+      {rejected ? <div role="status" style={{ position: 'absolute', left: 8, bottom: 8 }}>
+        {t('panel.timelineV2.invalidDrop')}
+      </div> : null}
       {markers.map((m) => (
         <div
           key={m.id}
           data-testid={`timeline-v2-marker-${m.id}`}
           title={m.label ?? formatTime(m.at)}
-          style={{ position: 'absolute', left: timeToPixel(m.at, v), top: 0, width: 1, height: height, background: '#f5c542' }}
+          style={{ position: 'absolute', left: timeToPixel(m.at, v), top: 0, width: 1, height: height, pointerEvents: 'none', background: '#f5c542' }}
         />
       ))}
       <div
         data-testid="timeline-v2-playhead"
-        style={{ position: 'absolute', left: timeToPixel(playhead, v), top: 0, width: 2, height: height, background: '#ff5a5f' }}
+        style={{ position: 'absolute', left: timeToPixel(playhead, v), top: 0, width: 2, height: height, pointerEvents: 'none', background: '#ff5a5f' }}
       />
       <div style={{ position: 'absolute', right: 8, bottom: 8, display: 'flex', gap: 4 }}>
         <button type="button" data-testid="timeline-v2-zoom-in" onClick={() => setView(zoomBy(v, 1.25, width / 2))}>
@@ -266,16 +328,18 @@ function ClipBox({
   view,
   selected,
   locked,
+  ghost = false,
 }: {
   clip: Clip;
   view: TimeView;
   selected: boolean;
   locked: boolean;
+  ghost?: boolean;
 }) {
   const box = itemBox({ start: clip.start, end: TL.clipEnd(clip) }, view.pxPerSec);
   return (
     <div
-      data-testid={`timeline-v2-clip-${clip.id}`}
+      data-testid={`timeline-v2-${ghost ? 'ghost' : 'clip'}-${clip.id}`}
       data-selected={selected}
       data-locked={locked}
       style={{

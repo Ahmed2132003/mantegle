@@ -106,6 +106,8 @@ export function TimelinePanelV2({ style, width: fixedWidth }: TimelinePanelV2Pro
                 selectionStore.getState().setFlags(next);
               }}
               onCommand={onCommand}
+              onUndo={() => projectStore.getState().undo()}
+              onRedo={() => projectStore.getState().redo()}
             />
           </>
         ) : (

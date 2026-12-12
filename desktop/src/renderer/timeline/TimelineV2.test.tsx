@@ -7,7 +7,7 @@ import '../src/i18n';
 import { TimelineV2 } from './TimelineV2';
 import type { Timeline } from '../../engine-ts/timeline';
 import type { TimelineCommand } from '../store/timelineCommands';
-import { RULER_HEIGHT } from './trackEdit';
+import { applyCommand, LANE_HEIGHT, RULER_HEIGHT } from './trackEdit';
 
 const timeline = (): Timeline => ({
   version: 1,
@@ -45,9 +45,9 @@ describe('TimelineV2', () => {
     act(() => {
       lanes.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: RULER_HEIGHT + 20 }));
       window.dispatchEvent(new MouseEvent('pointermove', { clientX: 260, clientY: RULER_HEIGHT + 20 }));
-      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 260 }));
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 260, clientY: RULER_HEIGHT + 20 }));
     });
-    expect(onCommand).toHaveBeenCalled();
+    expect(onCommand).toHaveBeenCalledTimes(1);
     const cmd = onCommand.mock.calls[onCommand.mock.calls.length - 1][0];
     expect(cmd.label).toMatch(/^Move /);
   });
@@ -109,4 +109,38 @@ describe('TimelineV2', () => {
     fireEvent.click(screen.getByTestId('timeline-v2-fit'));
     expect(onView).toHaveBeenCalledWith({ pxPerSec: 100, scrollLeft: 0 }); // 800 px / 8 s
   });
+});
+
+test('a vertical drag previews an empty same-kind lane and moves on release only', () => {
+  const tl = timeline();
+  tl.tracks.splice(1, 0, { id: 'v2', kind: 'video', clips: [] });
+  const onCommand = vi.fn<(c: TimelineCommand) => void>();
+  render(<TimelineV2 timeline={tl} width={800} playhead={0} onCommand={onCommand} />);
+  const lanes = screen.getByTestId('timeline-v2-lanes');
+  act(() => {
+    lanes.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 50, clientY: 25 }));
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: LANE_HEIGHT + 25 }));
+  });
+  expect(screen.getByTestId('timeline-v2-lane-v2').contains(screen.getByTestId('timeline-v2-ghost-a'))).toBe(true);
+  expect(onCommand).not.toHaveBeenCalled();
+  act(() => window.dispatchEvent(new MouseEvent('pointerup', { clientX: 50, clientY: LANE_HEIGHT + 25 })));
+  expect(onCommand).toHaveBeenCalledTimes(1);
+  const edited = applyCommand(tl, onCommand.mock.calls[0][0]);
+  expect(edited.tracks[1].clips[0]).toMatchObject({ id: 'a', start: 0 });
+});
+
+test('a focused timeline handles split, ripple delete and history shortcuts', () => {
+  const onCommand = vi.fn<(c: TimelineCommand) => void>();
+  const onUndo = vi.fn();
+  const onRedo = vi.fn();
+  render(<TimelineV2 timeline={timeline()} width={800} playhead={1} selection={['a']}
+    onCommand={onCommand} onUndo={onUndo} onRedo={onRedo} />);
+  const editor = screen.getByTestId('timeline-v2');
+  fireEvent.keyDown(editor, { code: 'KeyS' });
+  fireEvent.keyDown(editor, { code: 'Delete' });
+  fireEvent.keyDown(editor, { code: 'KeyZ', ctrlKey: true });
+  fireEvent.keyDown(editor, { code: 'KeyY', ctrlKey: true });
+  expect(onCommand.mock.calls.map(([c]) => c.label)).toEqual(['Split a', 'Delete a (close gap)']);
+  expect(onUndo).toHaveBeenCalledTimes(1);
+  expect(onRedo).toHaveBeenCalledTimes(1);
 });
