@@ -1036,6 +1036,41 @@ def _edl_cfg(cfg, edl):
     return out, tmp
 
 
+def composed_cfg(cfg, tl):
+    """P44C: (the cfg the items are built from, a temp folder to delete or None).
+
+    A timeline's transitions overlap clips, so its composed time is shorter than its placed time (composed_duration). Items are
+    written in PLACED time, so after a transition (or a speed change / freeze before them) they would sit late. This returns a
+    deep copy whose timed keys - texts, elements, video_layers and the template's own registered keys, through mt.edl's
+    registry - and whose caption cues are in COMPOSED time, so an item placed at 6 s lands where the picture at 6 s lands.
+
+    Identity (the very same cfg, no temp folder) when the timeline has no transition: a job with nothing to shift builds exactly
+    the items it built before, byte for byte.
+    """
+    from mt.timeline import composed_map, remap_cfg_to_composed
+    if tl is None:
+        return cfg, None
+    cmap = composed_map(tl)
+    if cmap.identity():
+        return cfg, None
+    from mt.edl import remap_cues
+    out = remap_cfg_to_composed(cfg, tl)
+    tmp = tempfile.mkdtemp(prefix="montage_composed_")
+    streams = out.get("captions")
+    if isinstance(streams, list):
+        for i, c in enumerate(streams):
+            if not isinstance(c, dict) or not c.get("srt"):
+                continue
+            try:
+                cues = parse_srt(c["srt"])
+            except (OSError, ValueError):
+                continue                      # unreadable SRT: leave the stream as it was
+            p = os.path.join(tmp, "cap%d.srt" % i)
+            _srt_write(remap_cues(cmap, cues), p)
+            c["srt"] = p
+    return out, tmp
+
+
 def _frame_at(video, t):
     """P28B: the frame of `video` at source time t as an RGB PIL image (None when it cannot be read)."""
     if not video or not os.path.isfile(str(video)) or not FFMPEG:
@@ -1263,7 +1298,12 @@ def _render(cfg):
         ctx.out_duration = duration
 
     print("\nPreparing texts, captions and elements...")
-    items = build_items(cfg, duration if tl is not None else info["duration"], edl)   # P28B: every item is in output time
+    _icfg, _itmp = composed_cfg(cfg, tl)                        # P44C: items in COMPOSED time when a transition shifts them
+    try:
+        items = build_items(_icfg, duration if tl is not None else info["duration"], edl)   # P28B: every item is in output time
+    finally:
+        if _itmp:
+            shutil.rmtree(_itmp, ignore_errors=True)
     print(f"   {len(items)} timeline items ready.")
 
     out_path = cfg["output"]
@@ -1477,7 +1517,12 @@ def render_still(cfg, out_png, t=0.5):
         if tl is not None:
             from mt.timeline import composed_duration as _tl_duration
             _idur = _tl_duration(tl)
-        items = build_items(cfg, _idur, edl)      # P28B: items in output time
+        _icfg, _itmp = composed_cfg(cfg, tl)      # P44C: items in COMPOSED time when a transition shifts them
+        try:
+            items = build_items(_icfg, _idur, edl)      # P28B: items in output time
+        finally:
+            if _itmp:
+                shutil.rmtree(_itmp, ignore_errors=True)
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         for it in items:
             if it.start <= t < it.end:

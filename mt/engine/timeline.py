@@ -214,6 +214,14 @@ def _captions(pf, edl=None):
 def _export(cfg, cache_dir):
     from PIL import Image
     pf, dur, edl = _prepare(cfg)
+    # P44C: a timeline with transitions is shorter than its placed time, and the items / cues are placed times: the export must
+    # agree with the render, so it reports the composed duration and composed items.
+    tl = _r.render_timeline(pf) if isinstance(pf.get("timeline"), dict) else None
+    tmp_c = None
+    if tl is not None:
+        from mt.timeline import composed_duration
+        dur = composed_duration(tl)
+        pf, tmp_c = _r.composed_cfg(pf, tl)
     W, H = int(pf["canvas"][0]), int(pf["canvas"][1])
     tmp = tempfile.mkdtemp(prefix="montage_tl_")
     try:
@@ -229,6 +237,8 @@ def _export(cfg, cache_dir):
             captions = _captions(pf, edl)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        if tmp_c:
+            shutil.rmtree(tmp_c, ignore_errors=True)
     return {"version": ENGINE_VERSION, "canvas": {"w": W, "h": H}, "duration": edl.out_duration if edl is not None else dur,
             "video_box": copy.deepcopy(pf.get("video_box")),
             "background": {"type": bg.get("type"), "value": _json_val(bg.get("value"))},

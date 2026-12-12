@@ -4580,6 +4580,12 @@ def _check_p42_keyframes(rec, quiet, feed, A, tmp):
     run_p42(rec)
 
 
+@selftest_check("P44C: items in composed time (the placed->composed map, the cfg remap, the still and the engine export)")
+def _check_p44c_composed(rec, quiet, feed, A, tmp):
+    from mt.engine.composed_selftest import run_p44c
+    run_p44c(rec)
+
+
 @selftest_check("P41: colour grading, LUTs, presets and the vidstab capability gate (filter strings, path escaping, renders)")
 def _check_p41_colour(rec, quiet, feed, A, tmp):
     from mt.engine.colour_selftest import run_p41

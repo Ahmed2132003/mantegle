@@ -392,6 +392,89 @@ def edl_from_timeline(timeline, track_id=None):
                          for c in sorted(track["clips"], key=lambda c: (c["start"], c["id"]))]}
 
 
+# ---- composed time (P44C) -----------------------------------------------------------------------------------------------------
+class ComposedMap:
+    """P44C: PLACED timeline seconds -> COMPOSED seconds for one track.
+
+    A transition of d seconds overlaps the tail of the outgoing clip with the head of the incoming one, so everything from that
+    junction on lands d seconds earlier (composed_layout). Within a clip the offset is constant, so the map is a step function:
+    composed(t) = t - (the summed transition durations of the junctions at or before t). For a time inside a gap the same
+    offset applies (the gap keeps its length, it just moves with the track).
+
+    It duck-types the two methods mt.edl's registry-driven remap uses (`map_span`, `src_to_out`), so the SAME timed-key
+    registry remaps a cfg onto composed time, with no second list of keys to keep in sync.
+    """
+
+    def __init__(self, timeline, track_id=None):
+        self.track_id = track_id
+        self.breaks = []            # [(placed_start, shift_after_this_clip)] in clip order
+        self.shift = 0.0
+        track = _map_track(timeline, track_id)
+        if track is not None:
+            self.track_id = track["id"]
+            for i, clip in enumerate(track["clips"]):
+                tr = transition_before(track, i)
+                if tr is not None:
+                    self.shift += float(tr["duration"])
+                self.breaks.append((float(clip["start"]), self.shift))
+
+    def identity(self):
+        """True when no transition shortens the track: placed and composed time are the same, so nothing needs remapping."""
+        return not self.breaks or all(abs(sh) <= 1e-12 for _s, sh in self.breaks)
+
+    def shift_at(self, t):
+        """How many seconds earlier the placed second t lands (0 before the first junction)."""
+        out = 0.0
+        for start, sh in self.breaks:
+            if float(t) + 1e-9 >= start:
+                out = sh
+            else:
+                break
+        return out
+
+    def src_to_out(self, t):
+        return max(0.0, float(t) - self.shift_at(t))
+
+    def map_span(self, start, end):
+        """[start, end) -> (composed start, composed end); None for an empty span (mt.edl's remap contract)."""
+        s, e = float(start), float(end)
+        if e <= s:
+            return None
+        a, b = self.src_to_out(s), self.src_to_out(e)
+        return (a, max(a, b))
+
+
+def _map_track(timeline, track_id=None):
+    """The track the composed map is built from: the named one, else the first video track with clips, else the first track
+    with clips (an item overlays the film, so the picture track is what it is timed against)."""
+    tracks = timeline.get("tracks", []) if isinstance(timeline, dict) else []
+    if track_id is not None:
+        return find_track(timeline, track_id)
+    for t in tracks:
+        if t.get("kind") == "video" and t.get("clips"):
+            return t
+    for t in tracks:
+        if t.get("clips"):
+            return t
+    return None
+
+
+def composed_map(timeline, track_id=None):
+    """The ComposedMap of a timeline (see the class)."""
+    return ComposedMap(timeline, track_id)
+
+
+def remap_cfg_to_composed(cfg, timeline, track_id=None):
+    """P44C: a deep copy of cfg whose REGISTERED timed keys (texts, elements, video_layers, the T4 keys: mt.edl's registry) are
+    in composed time. cfg itself is never touched, and a timeline without transitions returns the cfg it was given, so a job
+    that has nothing to remap builds exactly the items it built before."""
+    cmap = composed_map(timeline, track_id)
+    if cmap.identity():
+        return cfg
+    from mt.edl import remap_cfg_timing            # lazy: mt.edl imports this module's siblings, not the reverse
+    return remap_cfg_timing(cmap, cfg)
+
+
 # ---- operations --------------------------------------------------------------------------------------------------------------
 def _with_clips(timeline, track_id, clips):
     """A copy of the timeline with one track's clip list replaced."""
