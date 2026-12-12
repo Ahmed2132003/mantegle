@@ -98,6 +98,8 @@ def _run_with_progress(cmd, logf, ctx, duration, base, span):
     except BaseException:
         _stop_process(proc)
         raise
+    finally:
+        proc.stdout.close()
 
 
 def _run_capture_cancellable(cmd, ctx):
@@ -791,7 +793,12 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
         from mt.templates.t4.base import t4_blur_filter
         bg_f = f"[rb]{t4_blur_filter(blur4)}[bg]"                              # input 0 stays an unused solid colour (keeps input numbering)
     # input 1: source video (a timeline job without cfg["video"] uses its first video clip here; the timeline's own inputs follow)
-    cmd += ["-i", cfg.get("video") or _timeline_probe_src(render_timeline(cfg) if isinstance(cfg.get("timeline"), dict) else None, cfg)]
+    src1 = _timeline_probe_src(render_timeline(cfg), cfg)
+    if src1:
+        cmd += ["-i", src1]
+    else:
+        # Timeline with image/audio lanes only. Keep the reserved source input slot; the graph uses the timeline inputs.
+        cmd += ["-f", "lavfi", "-i", f"color=s=2x2:r={fps_s}:d=0.1"]
     # input 2: overlay frames (texts/captions/cards) pre-rendered by Python into a lossless alpha file
     cmd += ["-i", overlay_path]
     # inputs 3..: timed video layers (screen recordings, b-roll...)

@@ -45,6 +45,7 @@ interface Scene {
   timeline: Timeline;
   sprites: SpriteCache<CanvasImageSource>;
   job: Record<string, unknown>;
+  sourceJob: Record<string, unknown>;
 }
 
 const NO_MEDIA: readonly MediaEntry[] = [];
@@ -95,6 +96,10 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
   const [scene, setScene] = useState<Scene | null>(null);
   const [proxy, setProxy] = useState<{ url: string; fps: number } | null>(null);
   const [preparing, setPreparing] = useState(false);
+  const [proxyProgress, setProxyProgress] = useState<number | null>(null);
+  const [requestedJob, setRequestedJob] = useState<typeof job>(null);
+  const autoPlay = useRef(false);
+  const sceneForJob = scene?.sourceJob === job ? scene : null;
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const [proxyError, setProxyError] = useState<string | null>(null);
   const [needsStill, setNeedsStill] = useState(false);
@@ -105,7 +110,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
     (time: number): void => {
       const canvas = canvasRef.current;
       const current = sceneRef.current;
-      if (!canvas || !current) return;
+      if (!canvas || !current || multiTrack) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       const { timeline, sprites } = current;
@@ -143,10 +148,10 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
       setNeedsStill(result.engineStillItems.length > 0);
       setMissing(result.missing.length);
     },
-    [clock, guard],
+    [clock, guard, multiTrack],
   );
 
-  const redraw = (): void => draw(clock.time());
+  const redraw = (): void => { if (!multiTrack) draw(clock.time()); };
 
   useEffect(() => {
     const video = videoRef.current;
@@ -189,7 +194,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
       }
       const sprites = new SpriteCache(deps.current.loadTexture ?? loadImage);
       await preloadTimeline(sprites, timeline);
-      if (alive) setScene({ timeline, sprites, job: engineJob });
+      if (alive) setScene({ timeline, sprites, job: engineJob, sourceJob: job });
     };
     load().catch((e: Error) => {
       if (!alive) return;
@@ -206,8 +211,8 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
     let alive = true;
     setProxy(null);
     setProxyError(null);
-    setPreparing(videoSource !== null);
-    if (videoSource === null) return;
+    setPreparing(!multiTrack && videoSource !== null);
+    if (multiTrack || videoSource === null) return;
     const load = async (): Promise<void> => {
       await (deps.current.beforeProxy ?? defaultBeforeProxy)();
       const rpc = (deps.current.rpc ?? defaultRpc)();
@@ -231,7 +236,49 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
     return () => {
       alive = false;
     };
-  }, [videoSource, cacheDir]);
+  }, [multiTrack, videoSource, cacheDir]);
+
+  // A timeline uses the full export graph, never the first source as a surrogate. Prepare only when requested.
+  useEffect(() => {
+    if (!multiTrack || !sceneForJob || requestedJob !== job) return;
+    const rpc = (deps.current.rpc ?? defaultRpc)();
+    if (!rpc) return;
+    let active = true;
+    let pending = true;
+    const id = globalThis.crypto.randomUUID();
+    setProxyError(null);
+    setProxyProgress(null);
+    setPreparing(true);
+    const off = window.mantegle?.onEvent((ev) => {
+      if (ev.progressId === id && typeof ev.pct === 'number' && active) setProxyProgress(ev.pct);
+    }, { events: ['progress'] });
+    void rpc.invoke('render_timeline_proxy', {
+      job: sceneForJob.job, previewId: id, progressId: id, ...cacheParam(cacheDir),
+    }).then((res) => {
+      if (!active) return;
+      if (!res.ok) throw new Error(res.error.message);
+      if (!res.result.path || !res.result.fps) throw new Error('the engine returned no timeline playback file');
+      autoPlay.current = true;
+      setProxy({ url: toFileUrl(res.result.path), fps: res.result.fps });
+    }).catch((err: Error) => {
+      if (!active) return;
+      void rpc.invoke('cancel', { jobId: `preview-${id}` }).catch(() => {});
+      setProxyError(err.message);
+      setRequestedJob(null);
+    }).finally(() => {
+      pending = false;
+      if (active) setPreparing(false);
+    });
+    return () => {
+      active = false;
+      off?.();
+      if (pending) void rpc.invoke('cancel', { jobId: `preview-${id}` }).catch(() => {});
+      autoPlay.current = false;
+      clock.pause();
+      setPreparing(false);
+      setProxy(null);
+    };
+  }, [multiTrack, sceneForJob, job, requestedJob, cacheDir, clock]);
 
   useEffect(() => {
     sceneRef.current = scene;
@@ -255,7 +302,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
 
   // Presets the TS port lacks need an engine still (P17); requested once the playhead rests.
   useEffect(() => {
-    if ((!needsStill && !multiTrack) || !scene || snap.playing || snap.seeking) return;
+    if ((!needsStill && !multiTrack) || !sceneForJob || (multiTrack && proxy) || snap.playing || snap.seeking) return;
     const id = setTimeout(() => {
       const current = requester.state();
       if (current.status !== 'idle' && Math.abs(current.t - clock.time()) <= 1 / snap.fps) return;
@@ -265,7 +312,8 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
   }, [
     needsStill,
     multiTrack,
-    scene,
+    proxy,
+    sceneForJob,
     snap.playing,
     snap.seeking,
     snap.time,
@@ -281,7 +329,14 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
       const { loop, duration, fps } = clock.store.getState();
       const now = clock.time();
       const actions: Record<KeyAction, () => void> = {
-        toggle: () => clock.toggle(),
+        toggle: () => {
+          if (multiTrack && !snap.ready) {
+            if (preparing) setRequestedJob(null);
+            else if (sceneForJob) setRequestedJob(job);
+            return;
+          }
+          clock.toggle();
+        },
         prevFrame: () => clock.step(-1),
         nextFrame: () => clock.step(1),
         back: () => clock.seek(now - 1),
@@ -299,7 +354,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
       };
       actions[action]();
     },
-    [clock, accurate],
+    [clock, accurate, multiTrack, snap.ready, preparing, sceneForJob, job],
   );
 
   useEffect(() => {
@@ -340,15 +395,21 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
           src={proxy?.url}
           preload="auto"
           playsInline
-          onLoadedData={redraw}
+          onLoadedData={() => {
+            redraw();
+            if (multiTrack && autoPlay.current) {
+              autoPlay.current = false;
+              clock.play();
+            }
+          }}
           onSeeked={redraw}
           onError={() => setProxyError(t('preview.videoError', 'The proxy video cannot be played'))}
-          style={{ ...layer, opacity: scene ? 0 : 1 }}
+          style={{ ...layer, opacity: !multiTrack && scene ? 0 : 1 }}
         />
         <canvas
           ref={canvasRef}
           data-testid="preview-canvas"
-          style={{ ...layer, visibility: scene ? 'visible' : 'hidden' }}
+          style={{ ...layer, visibility: !multiTrack && scene ? 'visible' : 'hidden' }}
         />
         {still.status === 'ready' && (
           <img
@@ -361,13 +422,15 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
         )}
       </div>
       <div role="status" data-testid="preview-status">
-        {preparing && <span>{t('preview.proxy', 'Preparing proxy video…')} </span>}
+        {preparing && <span>{multiTrack
+          ? t('preview.timelinePreparing', 'Preparing timeline playback…')
+          : t('preview.proxy', 'Preparing proxy video…')}{multiTrack && proxyProgress !== null ? ` ${Math.round(proxyProgress)}%` : ''} </span>}
         {still.status === 'loading' && <span>{t('preview.rendering', 'Rendering frame…')} </span>}
         {still.status === 'ready' && (
           <span>{t('preview.stillNote', 'Engine frame')} </span>
         )}
         {multiTrack && snap.playing && (
-          <span>{t('preview.timelineProxy', 'Playing source proxy. Pause for a timeline frame.')} </span>
+          <span>{t('preview.timelineProxy', 'Playing the rendered timeline preview')} </span>
         )}
         {needsStill && snap.playing && (
           <span>{t('preview.unsupported', 'Some animations show only when paused')} </span>
@@ -390,8 +453,9 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
         {button('prevFrame', t('preview.prevFrame', 'Previous frame'))}
         {button(
           'toggle',
-          snap.playing ? t('preview.pause', 'Pause') : t('preview.play', 'Play'),
-          !snap.ready,
+          multiTrack && preparing ? t('preview.cancelPreparation', 'Cancel preparation')
+            : snap.playing ? t('preview.pause', 'Pause') : t('preview.play', 'Play'),
+          multiTrack ? !sceneForJob : !snap.ready,
         )}
         {button('nextFrame', t('preview.nextFrame', 'Next frame'))}
         {button('loopIn', t('preview.loopIn', 'Loop in'))}

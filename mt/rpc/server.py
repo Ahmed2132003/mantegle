@@ -436,6 +436,26 @@ def _render_preview(srv, p):
         return _eng().render_preview(cfg, *args, cache_dir=srv.cache_dir(p))
 
 
+@rpc_method("render_timeline_proxy", slow=True)
+def _render_timeline_proxy(srv, p):
+    from mt.engine.events import CancelToken
+    from mt.engine.timeline import render_timeline_proxy
+    cfg = _job(p)
+    job_id = "preview-" + _need(p, "previewId", str)
+    tok = CancelToken()
+    with srv.ilock:
+        if job_id in srv.ai_tokens:
+            raise _err("DUPLICATE_ID", "timeline playback is already being prepared")
+        srv.ai_tokens[job_id] = tok
+    try:
+        notify = _media_progress(srv, p, "render_timeline_proxy")
+        with srv.engine_lock:
+            return render_timeline_proxy(cfg, srv.cache_dir(p), tok, notify)
+    finally:
+        with srv.ilock:
+            srv.ai_tokens.pop(job_id, None)
+
+
 @rpc_method("render")
 def _render(srv, p):
     job = _job(p)

@@ -100,6 +100,18 @@ def _stamps(cfg):
             paths.extend((c.get("srt"), c.get("words_json")))
     for k in ("layers", "elements", "video_layers"):
         paths += [x.get("path") for x in (cfg.get(k) or []) if isinstance(x, dict)]
+    for k in ("cards",):
+        paths += [x.get("icon_path") for x in cfg.get(k) or [] if isinstance(x, dict)]
+    for k in ("t2", "t3", "t4"):
+        template = cfg.get(k) if isinstance(cfg.get(k), dict) else {}
+        cards = template.get("cards") or []
+        if isinstance(cards, dict):
+            cards = [cards] if "media" in cards else (cards.get("cards") or [])
+        paths += [x.get(field) for x in cards if isinstance(x, dict) for field in ("media", "icon_path")]
+        if isinstance(template.get("broll"), dict):
+            paths.append(template["broll"].get("media"))
+    if isinstance(cfg.get("background"), dict):
+        paths.append(cfg["background"].get("path"))
     out = []
     for p in paths:
         if p and os.path.isfile(str(p)):
@@ -300,6 +312,56 @@ def _meta_ok(final, meta):
         return Path(final).is_file() and Path(final).stat().st_size == m["size"] > 0
     except Exception:
         return False
+
+
+def render_timeline_proxy(cfg, cache_dir=None, cancel=None, on_event=None):
+    """Render the full timeline once, using the export graph, to a private low-resolution playback file."""
+    _api._require_media_tools()
+    pf, dur, _edl, tl = _prepare(cfg)
+    if not any(t.get("clips") for t in (pf.get("timeline") or {}).get("tracks", [])):
+        raise _err("EMPTY_TIMELINE", "add a playable clip to the timeline first")
+    dur = _r.out_duration(tl) if tl is not None else dur
+    W, H = map(int, pf["canvas"])
+    scale = min(1.0, 640 / max(W, H))
+    w, h = (max(2, int(round(x * scale / 2)) * 2) for x in (W, H))
+    pdir = _root(cache_dir, "timeline_playback")
+    job = {k: v for k, v in cfg.items() if k not in ("output", "preview", "encoder", "export_preset", "export", "best_quality")}
+    key = _key(kind="timeline-proxy", v=ENGINE_VERSION, cfg=job, media=_stamps(job), size=(w, h))
+    final, meta = pdir / f"{key}.mp4", pdir / f"{key}.json"
+
+    def result(info, cached):
+        return {"path": str(final), "w": info["w"], "h": info["h"], "fps": float(info["fps"]), "duration": dur, "cached": cached}
+
+    try:
+        with _LOCK:
+            if cancel is not None:
+                cancel.raise_if_cancelled()
+            if _meta_ok(final, meta):
+                return result(_r.probe(str(final)), True)
+            part = pdir / f"{key}.{uuid.uuid4().hex}.part.mp4"
+            try:
+                staged = dict(job, output=str(part), export_preset="custom", encoder="cpu",
+                              export={"width": w, "height": h, "crf": 27, "audio_bitrate": "128k"})
+                _api.render_job(staged, cancel=cancel, on_event=on_event)
+                if cancel is not None:
+                    cancel.raise_if_cancelled()
+                info = _r.probe(str(part))
+                os.replace(part, final)
+                _atomic_write(meta, json.dumps({"size": final.stat().st_size}).encode("utf-8"))
+                # Keep a small number of previous edits so Undo can reuse them without unbounded disk growth.
+                old = sorted((p for p in pdir.glob("*.json") if p != meta), key=lambda p: p.name)
+                old.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
+                for p in old[2:]:
+                    for asset in (p.with_suffix(".mp4"), p):
+                        try:
+                            asset.unlink()
+                        except OSError:
+                            break  # leave its metadata for the next cleanup if Windows still has it open
+                return result(info, False)
+            finally:
+                part.unlink(missing_ok=True)
+    except _ev.RenderCancelled as e:
+        raise _err("CANCELLED", "timeline playback preparation was cancelled") from e
 
 
 def render_preview(cfg, t0, t1, scale, cache_dir=None, cancel=None):

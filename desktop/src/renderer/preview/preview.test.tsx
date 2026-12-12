@@ -48,6 +48,7 @@ function mount(data = timeline(), clock = createPlaybackClock(), input = project
       make_proxy: { path: '/c/p.mp4' },
       probe: { fps: 10 },
       render_still: { path: '/c/s.png' },
+      render_timeline_proxy: { path: '/c/full-timeline.mp4', fps: 30, duration: 4 },
     };
     return { ok: true, result: results[method] };
   });
@@ -217,11 +218,21 @@ it('requests the paused multitrack frame at the shared clock position', async ()
   const clock = createPlaybackClock();
   const input = { ...project, job: { ...project.job, timeline: { tracks: [] } } };
   const view = mount(timeline(), clock, input);
-  await loaded();
-  const video = ready();
-  act(() => {
-    clock.seek(2.3);
-    video.dispatchEvent(new Event('seeked'));
-  });
+  await waitFor(() => expect((screen.getByTestId('preview-toggle') as HTMLButtonElement).disabled).toBe(false));
+  act(() => clock.seek(2.3));
   await waitFor(() => expect(view.invoke).toHaveBeenCalledWith('render_still', expect.objectContaining({ t: 2.3 })));
+});
+
+it('plays the rendered timeline instead of a source proxy', async () => {
+  const clock = createPlaybackClock();
+  const input = { ...project, job: { ...project.job, timeline: { tracks: [] } } };
+  const view = mount(timeline(), clock, input);
+  await waitFor(() => expect((screen.getByTestId('preview-toggle') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByTestId('preview-toggle'));
+  await waitFor(() => expect(screen.getByTestId('preview-video').getAttribute('src')).toBe('file:///c/full-timeline.mp4'));
+  expect(view.invoke.mock.calls.map(([method]) => method)).not.toContain('make_proxy');
+  const video = ready();
+  const play = vi.spyOn(video, 'play').mockResolvedValue();
+  fireEvent.loadedData(video);
+  expect(play).toHaveBeenCalledOnce();
 });

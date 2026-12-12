@@ -141,8 +141,8 @@ export function createPlaybackClock(deps: ClockDeps = {}): PlaybackClock {
 
   /** One presented (or polled) media time. */
   const observe = (media: number): void => {
-    const { seeking, playing, loop, duration } = store.getState();
-    if (seeking) return;
+    const { ready, seeking, playing, loop, duration } = store.getState();
+    if (!ready || seeking) return;
     if (sourceMap) {
       const next = sourceMap.nextRetained(media);
       if (next === null) {
@@ -225,7 +225,7 @@ export function createPlaybackClock(deps: ClockDeps = {}): PlaybackClock {
         publish(read());
       },
       timeupdate: () => {
-        if (!store.getState().seeking) store.setState({ time: read() });
+        if (store.getState().ready && !store.getState().seeking) store.setState({ time: read() });
       },
       ended: () => {
         const { loop } = store.getState();

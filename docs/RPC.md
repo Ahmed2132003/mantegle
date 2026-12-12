@@ -33,6 +33,7 @@ cancelled and awaited, exit code 0.
 | waveform | `src`, `buckets=800`, `cache_dir?`, `progressId?` | media service result |
 | export_timeline | `job`, `cache_dir?` | timeline dict |
 | render_still | `job`, `t`, `out_path`, `cache_dir?` | `{path}` |
+| render_timeline_proxy | `job`, `previewId`, `progressId?`, `cache_dir?` | `{path,w,h,fps,duration,cached}` |
 | render_preview | `job`, `t0`, `t1`, `scale`, `cache_dir?` | preview dict |
 | render | `job` | `{jobId, state: "queued", position}` (answered before any event of that job) |
 | cancel | `jobId` | `{jobId, state, cancelled}`; unknown job = `JOB_NOT_FOUND`; also accepts `req-<id>` of a running transcribe/download_model |
@@ -127,6 +128,8 @@ last value.
   `FILLERS_INVALID`, and `BAD_ARGUMENT` for an unknown or out-of-range param. This method is slow (one ffmpeg pass).
 
 ## Lifecycle
+`render_timeline_proxy` renders the whole composition to a low-res playback cache. It never writes the project output, and emits request-scoped `progress`. Cancel with `cancel` and `jobId: "preview-<previewId>"`.
+
 Renders run one at a time on a single worker (FIFO). `render_still`/`render_preview` take the same engine lock, so they wait
 for an active render; all other methods stay responsive. Cancelling a queued job emits `error{code:CANCELLED}` + `state cancelled`
 and it never runs; cancelling the active job stops ffmpeg and ends with `error{code:CANCELLED}` + `state cancelled`.

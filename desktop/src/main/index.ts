@@ -311,7 +311,7 @@ function startSidecar(): void {
         return fail('INVALID_PARAMS', 'params must be an object');
       }
       try {
-        return { ok: true, result: await mgr.request(method, params as object | undefined) };
+        return { ok: true, result: await mgr.request(method, params as object | undefined, method === 'render_timeline_proxy' ? 30 * 60_000 : undefined) };
       } catch (err) {
         if (err instanceof RpcError) return { ok: false, error: err.info };
         if (err instanceof SidecarError) return fail(err.code, err.message);

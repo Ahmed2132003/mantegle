@@ -61,6 +61,8 @@ export function App() {
   // A project with a multi-track timeline (P37+) gets the new editor; the P30 item timeline keeps projects that have none.
   const hasTimeline = useProjectStore((s) => timelineOf(selectProject(s)?.job ?? null) !== null);
 
+  const showLivePreview = livePreview || hasTimeline;
+
   // Project persistence: load the recent list and save any pending autosave when the window closes.
   useEffect(() => {
     void projectStore.getState().loadRecent();
@@ -104,7 +106,7 @@ export function App() {
             label={t('splitter.media')}
             onChange={set('left')}
           />
-          {livePreview ? <LivePreviewPanel clock={clock} /> : <PreviewPanel />}
+          {showLivePreview ? <LivePreviewPanel clock={clock} /> : <PreviewPanel />}
           <Splitter
             testId="inspector-splitter"
             axis="col"
@@ -129,7 +131,7 @@ export function App() {
         {!hasTimeline && legacyTimeline ? (
           <Timeline clock={clock} style={{ height: timeline }} />
         ) : (
-          <TimelinePanelV2 style={{ height: timeline }} clock={livePreview ? clock : undefined} />
+          <TimelinePanelV2 style={{ height: timeline }} clock={showLivePreview ? clock : undefined} />
         )}
         {captionsOn && (
           <CaptionsPanel
@@ -142,12 +144,12 @@ export function App() {
         {audioOn && <AudioPanel style={{ maxHeight: 260, overflow: 'auto' }} />}
         {aiToolsOn && <AiToolsPanel style={{ maxHeight: 240, overflow: 'auto' }} />}
         {brollOn && (
-          <BrollPanel style={{ maxHeight: 300, overflow: 'auto' }} onJump={livePreview ? (s) => clock.seek(s) : undefined} />
+          <BrollPanel style={{ maxHeight: 300, overflow: 'auto' }} onJump={showLivePreview ? (s) => clock.seek(s) : undefined} />
         )}
         {transcriptOn && (
           <TranscriptPanel
             style={{ height: 320 }}
-            onJump={livePreview ? (source) => clock.seek(source) : undefined}
+            onJump={showLivePreview ? (source) => clock.seek(source) : undefined}
           />
         )}
       </div>

@@ -75,6 +75,10 @@ export interface RpcMethods {
     params: { job: Job; t: number; out_path: string } & Cache;
     result: { path: string };
   };
+  render_timeline_proxy: {
+    params: { job: Job; previewId: string; progressId?: string } & Cache;
+    result: { path: string; w: number; h: number; fps: number; duration: number; cached: boolean };
+  };
   render_preview: {
     params: { job: Job; t0: number; t1: number; scale: number } & Cache;
     result: Obj;
@@ -196,6 +200,7 @@ export const RPC_METHODS = [
   'export_timeline',
   'render_still',
   'render_preview',
+  'render_timeline_proxy',
   'render',
   'cancel',
   'get_saved_template',
