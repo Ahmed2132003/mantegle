@@ -9,6 +9,7 @@ import { TemplateGallery } from '../../templates/TemplateGallery';
 import { FormRenderer } from '../../forms/FormRenderer';
 import { createFormStore } from '../../forms/formStore';
 import { projectStore } from '../../store';
+import { InspectorConnected } from '../../inspector/Inspector';
 
 /** App-wide template/form state; it edits the open project's job through the P14 command stack. */
 const formStore = createFormStore({ project: projectStore, rpc: () => window.mantegle?.rpc });
@@ -150,6 +151,7 @@ export function InspectorPanel({ style }: { style?: CSSProperties }) {
       className="panel--side"
       style={style}
     >
+      <InspectorConnected />
       <FormRenderer store={formStore} />
       <LogsPanel />
     </Panel>

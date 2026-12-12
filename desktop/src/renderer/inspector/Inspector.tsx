@@ -1,0 +1,361 @@
+// Inspector (P44): the panels for a selected clip (transitions, speed, colour) or a selected item (keyframes), plus the
+// preview banner that says whether the live preview shows the edit and offers an accurate frame from the engine.
+//
+// `Inspector` is the presentation half: it reads the job it is given, and every change leaves as ONE cfg command through
+// onCommand (the app passes projectStore.edit, so each change is one undo step). `InspectorConnected` wires it to the project
+// store, the file picker (for a LUT) and the engine's still renderer.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { selectProject, projectStore, useProjectStore } from '../store';
+import type { Timeline } from '../../engine-ts/timeline';
+import type { ProjectState } from '../store';
+import { createStillRequester } from '../preview/previewSupport';
+import type { StillState } from '../preview/previewSupport';
+import { isLutPath } from './catalog';
+import { ColourPanel } from './ColourPanel';
+import { KeyframeEditor } from './KeyframeEditor';
+import { SpeedControls } from './SpeedControls';
+import { TransitionPicker } from './TransitionPicker';
+import { findClip, setColour, setKeyframes, setLut, setSpeed, setTransition } from './inspectorCommands';
+import type { InspectorCommand, InspectorHost, ItemKind, SpeedPatch } from './inspectorCommands';
+import { PREVIEW_NOTES, clipStart } from './previewFlags';
+import type { InspectorEdit } from './previewFlags';
+import { cleanTracks } from './keyframes';
+import type { KeyTracks } from './keyframes';
+
+export type InspectorTarget =
+  | { kind: 'clip'; clipId: string }
+  | { kind: 'item'; itemKind: ItemKind; index: number }
+  | null;
+
+type Tab = 'transitions' | 'speed' | 'colour' | 'keyframes';
+
+const TAB_EDITS: Readonly<Record<Tab, readonly InspectorEdit[]>> = {
+  transitions: ['transition'],
+  speed: ['speed', 'freeze', 'ramp', 'reverse'],
+  colour: ['colour', 'lut'],
+  keyframes: ['keyframes'],
+};
+
+export interface StillView {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  url?: string;
+  message?: string;
+}
+
+export interface InspectorProps {
+  job: Record<string, unknown> | null;
+  target: InspectorTarget;
+  onCommand(cmd: InspectorCommand): void;
+  /** Asks the engine for an accurate frame at this timeline second; absent = the button is disabled. */
+  onAccurateFrame?(t: number): void;
+  /** Opens the LUT file picker (the connected wrapper imports the chosen path). */
+  onPickLut?(): void;
+  still?: StillView;
+  /** A rejected LUT import, shown under the colour panel. */
+  lutError?: string | null;
+}
+
+const asHost = (job: Record<string, unknown> | null): InspectorHost['job'] | null =>
+  job === null ? null : (job as unknown as InspectorHost['job']);
+
+export function Inspector({
+  job,
+  target,
+  onCommand,
+  onAccurateFrame,
+  onPickLut,
+  still,
+  lutError,
+}: InspectorProps) {
+  const { t } = useTranslation();
+  const [picked, setPicked] = useState<Tab | null>(null);
+  const [side, setSide] = useState<'in' | 'out'>('out');
+  const host = asHost(job);
+
+  const clip = useMemo(() => {
+    if (!host || target?.kind !== 'clip') return null;
+    try {
+      return findClip(host, target.clipId).clip;
+    } catch {
+      return null;
+    }
+  }, [host, target]);
+
+  const item = useMemo(() => {
+    if (!host || target?.kind !== 'item') return null;
+    const list = host[target.itemKind];
+    return Array.isArray(list) ? (list[target.index] ?? null) : null;
+  }, [host, target]);
+
+  if (!job) {
+    return <div data-testid="inspector">{t('inspector.noProject')}</div>;
+  }
+  if (!target || (target.kind === 'clip' && !clip) || (target.kind === 'item' && !item)) {
+    return <div data-testid="inspector">{t('inspector.noSelection')}</div>;
+  }
+
+  const tabs: Tab[] = target.kind === 'clip' ? ['transitions', 'speed', 'colour'] : ['keyframes'];
+  // The first tab of the target's kind is the default, so a freshly selected item never flashes a clip panel (or its note).
+  const tab: Tab = picked !== null && tabs.includes(picked) ? picked : tabs[0];
+  const edits = TAB_EDITS[tab];
+  const approximated = edits.filter((e) => PREVIEW_NOTES[e].approximated);
+  const frameTime =
+    target.kind === 'clip'
+      ? (clipStart(
+          ((job as unknown as InspectorHost)['timeline'] ?? null) as Timeline | null,
+          target.clipId,
+        ) ?? 0)
+      : Number(item?.['start'] ?? 0);
+
+  return (
+    <div data-testid="inspector">
+      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+        {tabs.map((name) => (
+          <button
+            key={name}
+            type="button"
+            data-testid={`inspector-tab-${name}`}
+            aria-pressed={tab === name}
+            style={{ fontWeight: tab === name ? 700 : 400 }}
+            onClick={() => setPicked(name)}
+          >
+            {t(`inspector.tab_${name}`)}
+          </button>
+        ))}
+      </div>
+
+      <div data-testid="inspector-preview-note" style={{ margin: '6px 0', opacity: 0.85 }}>
+        {approximated.length > 0 ? (
+          <>
+            <div>{t('inspector.preview.approximated')}</div>
+            <div style={{ opacity: 0.8 }}>{t(PREVIEW_NOTES[approximated[0]].noteKey)}</div>
+          </>
+        ) : (
+          <div>{t(PREVIEW_NOTES[edits[0]].noteKey)}</div>
+        )}
+        <button
+          type="button"
+          data-testid="inspector-accurate-frame"
+          disabled={!onAccurateFrame}
+          title={onAccurateFrame ? undefined : t('inspector.preview.noEngine')}
+          onClick={() => onAccurateFrame?.(frameTime)}
+        >
+          {t('inspector.preview.accurate')}
+        </button>
+        {still && still.status === 'ready' && still.url ? (
+          <img
+            data-testid="inspector-accurate-image"
+            src={still.url}
+            alt={t('inspector.preview.accurateAlt', { t: frameTime.toFixed(2) })}
+            style={{ display: 'block', maxWidth: '100%', marginTop: 4 }}
+          />
+        ) : null}
+        {still && still.status === 'loading' ? <div>{t('inspector.preview.loading')}</div> : null}
+        {still && still.status === 'error' ? (
+          <div data-testid="inspector-accurate-error">{still.message ?? t('inspector.preview.failed')}</div>
+        ) : null}
+      </div>
+
+      {target.kind === 'clip' && clip && tab === 'transitions' ? (
+        <TransitionPicker
+          side={side}
+          type={clip.transitions?.[side]?.type ?? null}
+          duration={clip.transitions?.[side]?.duration ?? 0}
+          onSide={setSide}
+          onChange={(type, duration) =>
+            onCommand(setTransition(target.clipId, side, type, duration))
+          }
+        />
+      ) : null}
+
+      {target.kind === 'clip' && clip && tab === 'speed' ? (
+        <SpeedControls
+          speed={clip.speed ?? 1}
+          pitch={clip.pitch ?? 'preserve'}
+          reverse={clip.reverse === true}
+          freeze={clip.freeze ?? null}
+          ramp={clip.ramp ?? null}
+          sourceIn={clip.in}
+          sourceOut={clip.out}
+          onChange={(patch: SpeedPatch) => onCommand(setSpeed(target.clipId, patch))}
+        />
+      ) : null}
+
+      {target.kind === 'clip' && clip && tab === 'colour' ? (
+        <>
+          <ColourPanel
+            colour={clip.colour}
+            scope="clip"
+            onChange={(patch) => onCommand(setColour({ clipId: target.clipId }, patch))}
+            onImportLut={onPickLut}
+          />
+          {lutError ? (
+            <div data-testid="inspector-lut-error" style={{ marginTop: 4 }}>
+              {lutError}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {target.kind === 'item' && item && tab === 'keyframes' ? (
+        <KeyframeEditor
+          tracks={safeTracks(item['keyframes'])}
+          duration={Math.max(0.1, Number(item['end'] ?? 0) - Number(item['start'] ?? 0))}
+          onChange={(tracks) => onCommand(setKeyframes(target.itemKind, target.index, tracks ?? {}))}
+        />
+      ) : null}
+
+      {target.kind === 'clip' ? null : (
+        <div style={{ opacity: 0.6, marginTop: 4 }}>{t('inspector.keyframes.localHint')}</div>
+      )}
+    </div>
+  );
+}
+
+function safeTracks(raw: unknown): KeyTracks {
+  try {
+    return cleanTracks(raw);
+  } catch {
+    return {};
+  }
+}
+
+// ---- the app wiring --------------------------------------------------------------------------------------------------------
+
+const targetValue = (target: InspectorTarget): string => {
+  if (!target) return '';
+  if (target.kind === 'clip') return `clip:${target.clipId}`;
+  return `item:${target.itemKind}:${target.index}`;
+};
+
+const parseTarget = (value: string): InspectorTarget => {
+  if (value.startsWith('clip:')) return { kind: 'clip', clipId: value.slice(5) };
+  if (value.startsWith('item:')) {
+    const [, itemKind, index] = value.split(':');
+    return { kind: 'item', itemKind: itemKind as ItemKind, index: Number(index) };
+  }
+  return null;
+};
+
+/** The app's inspector: the project's job, the selection, the LUT picker and the engine's accurate frame. */
+export function InspectorConnected() {
+  const { t } = useTranslation();
+  const project = useProjectStore((s: ProjectState) => selectProject(s));
+  const folder = useProjectStore((s: ProjectState) => s.folder);
+  const [target, setTarget] = useState<InspectorTarget>(null);
+  const [still, setStill] = useState<StillView>({ status: 'idle' });
+  const [lutError, setLutError] = useState<string | null>(null);
+  const requester = useRef<ReturnType<typeof createStillRequester> | null>(null);
+  if (requester.current === null) {
+    requester.current = createStillRequester({
+      rpc: () => window.mantegle?.rpc,
+      onChange: (s: StillState) =>
+        setStill(
+          s.status === 'ready'
+            ? { status: 'ready', url: s.url }
+            : s.status === 'error'
+              ? { status: 'error', message: s.message }
+              : s.status === 'loading'
+                ? { status: 'loading' }
+                : { status: 'idle' },
+        ),
+    });
+  }
+
+  const job = project?.job ?? null;
+  const options = useMemo(() => buildOptions(job), [job]);
+
+  useEffect(() => {
+    if (target === null && options.length > 0) setTarget(parseTarget(options[0].value));
+  }, [options, target]);
+
+  const onCommand = useCallback((cmd: InspectorCommand) => {
+    projectStore.getState().edit(cmd.recipe, { label: cmd.label, mergeKey: cmd.mergeKey });
+  }, []);
+
+  const onPickLut = useCallback(() => {
+    const run = async (): Promise<void> => {
+      const api = window.mantegleProject;
+      if (!api || target?.kind !== 'clip') {
+        setLutError(t('inspector.colour.lutNoPicker'));
+        return;
+      }
+      const out = await api.invoke('pickMedia');
+      const path = out.ok ? out.result?.[0] : undefined;
+      if (!path) return; // cancelled
+      if (!isLutPath(path)) {
+        setLutError(t('inspector.colour.lutBadFile'));
+        return;
+      }
+      setLutError(null);
+      onCommand(setLut({ clipId: target.clipId }, path));
+    };
+    void run();
+  }, [target, onCommand, t]);
+
+  const onAccurateFrame = useCallback(
+    (time: number) => {
+      const cacheDir = folder ? `${folder}/cache` : '';
+      if (!job || cacheDir === '') return;
+      void requester.current?.request(job, time, cacheDir);
+    },
+    [job, folder],
+  );
+
+  return (
+    <div data-testid="inspector-connected">
+      {options.length > 0 ? (
+        <select
+          data-testid="inspector-target"
+          aria-label={t('inspector.target')}
+          value={targetValue(target)}
+          style={{ maxWidth: '100%' }}
+          onChange={(e) => {
+            setStill({ status: 'idle' });
+            setLutError(null);
+            setTarget(parseTarget(e.target.value));
+          }}
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      <Inspector
+        job={job}
+        target={target}
+        onCommand={onCommand}
+        onAccurateFrame={folder ? onAccurateFrame : undefined}
+        onPickLut={target?.kind === 'clip' ? onPickLut : undefined}
+        still={still}
+        lutError={lutError}
+      />
+    </div>
+  );
+}
+
+interface Option {
+  value: string;
+  label: string;
+}
+
+/** Every clip on the timeline and every text/element, so the inspector works before the timeline UI is mounted. */
+function buildOptions(job: Record<string, unknown> | null): Option[] {
+  const out: Option[] = [];
+  if (!job) return out;
+  const timeline = job['timeline'] as { tracks?: Array<{ id: string; kind: string; clips?: Array<{ id: string }> }> } | null;
+  for (const track of timeline?.tracks ?? []) {
+    for (const clip of track.clips ?? []) {
+      out.push({ value: `clip:${clip.id}`, label: `${track.id} / ${clip.id}` });
+    }
+  }
+  for (const kind of ['texts', 'elements'] as const) {
+    const list = job[kind];
+    if (!Array.isArray(list)) continue;
+    list.forEach((_, i) => out.push({ value: `item:${kind}:${i}`, label: `${kind} ${i + 1}` }));
+  }
+  return out;
+}
