@@ -1055,7 +1055,7 @@ def t3_layout_prepare(cfg, tmp, bg_img, fg_img):
     vid = cfg.get("video")
     info = probe(vid) if vid and os.path.isfile(str(vid)) else None
     fps = float(info["fps"]) if info else 30.0
-    duration = float(info["duration"]) if info else 5.0
+    duration = cfg.get("_composed_duration", float(info["duration"]) if info else 5.0)
     if cfg.get("preview"):
         duration = min(duration, float(cfg["preview"]))
     tl = t3_layout_timeline(cfg, duration)

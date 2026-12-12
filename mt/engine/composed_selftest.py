@@ -172,12 +172,86 @@ def run_p44c(rec):
         ok = abs(float(out["duration"]) - TL.composed_duration(tl)) < 1e-6 and 5.0 in starts
         return ok, "duration=%s starts=%s" % (out["duration"], starts)
 
+    def t_retime_and_layers():
+        import mt.render as R
+        from mt import timeline as TL
+        from mt.engine import timeline as ET
+        from PIL import Image
+        with tempfile.TemporaryDirectory(prefix="overlay timing ") as work:
+            base, layer, output = (os.path.join(work, p) for p in ("red.mp4", "green.mp4", "output.mp4"))
+            if not (_video(base, dur=4) and _video(layer, "lime", dur=2)):
+                return False, "could not make source videos"
+            a = dict(clip("a", 0, src=base, tr=1), freeze={"at": 0.5, "duration": 2})
+            b = dict(clip("b", 2, src=base, tr=0.5), ramp=[{"at": 0, "speed": 2}, {"at": 2, "speed": 1}])
+            c = clip("c", 5, src=base)
+            tl = TL.normalise(one_track(a, b, c))
+            srt = os.path.join(work, "words.srt")
+            R._srt_write([(5.75, 6.25, "anchor")], srt)
+            words = os.path.join(work, "words.json")
+            with open(words, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "language": "en", "model": "test", "duration": 9,
+                           "words": [{"text": "anchor", "start": 5.75, "end": 6.25, "prob": None}], "segments": []}, f)
+            cfg = cfg_for()
+            cfg.update(output=output, video=base, timeline=tl,
+                       edl={"segments": [{"src_in": 0, "src_out": 1}]},
+                       captions=[{"srt": srt, "words_json": words, "karaoke": "highlight", "size": 40, "color": "#ffffff"}],
+                       video_layers=[{"path": layer, "start": 5.75, "end": 6.5, "area": "canvas", "fade": 0}],
+                       cards=[{"l1": "Card", "start": 5.75, "hold": 1, "font": R.default_font()}])
+            out = ET.export_timeline(cfg, work)
+            windows = [(g["start"], g["end"]) for stream in out["caption_groups"] for g in stream["groups"]]
+            mapped, tmp = R.composed_cfg(cfg, tl)
+            try:
+                srt_windows = [(a, b) for a, b, _ in R.parse_srt(mapped["captions"][0]["srt"])]
+                card = mapped["cards"][0]
+            finally:
+                shutil.rmtree(tmp)
+            def pixel(path):
+                with Image.open(path) as im:
+                    return im.getpixel((im.width // 2, im.height // 3))
+            stills = []
+            for t in (3.8, 4.5, 5.4):
+                snap = os.path.join(work, "still.png")
+                R.render_still(cfg, snap, t)
+                stills.append(pixel(snap))
+            R.render(cfg)
+            frames = [R._frame_at(output, t) for t in (3.8, 4.5, 5.4)]
+            video = [im.getpixel((im.width // 2, im.height // 3)) for im in frames]
+            is_green = lambda p: p[1] > 180 and p[0] < 50
+            status = [False, True, False]
+            expected = (out["duration"] == 7.5 and windows == srt_windows == [(4.25, 4.75)]
+                        and card["start"] == 4.25 and card["hold"] == 1
+                        and list(map(is_green, stills)) == list(map(is_green, video)) == status
+                        and abs(R.probe(output)["duration"] - 7.5) < 0.08)
+            return expected, f"duration={out['duration']} SRT={srt_windows} karaoke={windows} still={stills} export={video}"
+
+    def t_card_trigger_and_half_open_span():
+        import mt.render as R
+        from mt import timeline as TL
+        with tempfile.TemporaryDirectory() as work:
+            srt = os.path.join(work, "x.srt")
+            R._srt_write([(3.7, 3.9, "play card")], srt)
+            tl = TL.normalise(one_track(clip("a", 0, tr=1), clip("b", 4)))
+            cfg = dict(cfg_for(), template_id=5,
+                       captions=[{"srt": srt}], t4={"cards": {"on": True, "cards": [
+                           {"media": "demo.mp4", "trigger": "play card", "hold": 0.7, "seg_start": 0.5}]}})
+            cmap = TL.composed_map(tl)
+            out, tmp = R.composed_cfg(cfg, tl)
+            try:
+                card = out["t4"]["cards"]["cards"][0]
+                ok = (cmap.map_span(3.7, 4) == (3.7, 4) and cmap.map_span(4, 4.4) == (3, 3.4000000000000004)
+                      and card["start"] == 3.0 and card["hold"] == 1.0 and card["seg_start"] == 0.5 and card["trigger"] == "")
+                return ok, str(card)
+            finally:
+                shutil.rmtree(tmp)
+
     chk("MAP", t_map)
     chk("CFG", t_cfg)
     chk("IDENTITY", t_identity)
     chk("ITEMS", t_items)
     chk("STILL", t_still)
     chk("EXPORT", t_export)
+    chk("RETIME-LAYERS", t_retime_and_layers)
+    chk("CARD-TRIGGER-SPAN", t_card_trigger_and_half_open_span)
 
 
 if __name__ == "__main__":

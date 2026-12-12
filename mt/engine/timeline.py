@@ -23,7 +23,7 @@ from mt import render as _r
 from mt.engine import api as _api
 from mt.engine import events as _ev
 
-ENGINE_VERSION = "mt-engine-p10.3"       # bump whenever rendering output may change: it is part of every cache key
+ENGINE_VERSION = "mt-engine-p10.4"       # bump whenever rendering output may change: it is part of every cache key
 PREVIEW_FPS = 5.0
 PREVIEW_MAX_SECONDS = 30.0
 _LOCK = threading.RLock()
@@ -95,7 +95,10 @@ def _stamps(cfg):
                     if isinstance(clip, dict):
                         paths.append(clip.get("src"))
                         add_lut(clip.get("colour"))
-    for k in ("layers", "elements"):
+    for c in _r.caption_streams(cfg):
+        if isinstance(c, dict):
+            paths.extend((c.get("srt"), c.get("words_json")))
+    for k in ("layers", "elements", "video_layers"):
         paths += [x.get("path") for x in (cfg.get(k) or []) if isinstance(x, dict)]
     out = []
     for p in paths:
@@ -165,19 +168,22 @@ def cached_still_to(cfg, t, out_path, cache_dir):
 
 # ------------------------------------------------------------------------------------------------------------------ export
 def _prepare(cfg):
-    """-> (preflighted cfg, SOURCE duration, Edl | None). P28B: the Edl is the frame-snapped one the render would use."""
+    """-> (preflighted cfg, SOURCE duration, Edl | None, timeline | None). P28B: the Edl is the frame-snapped one the render would use."""
     pf = _api._guarded("TIMELINE_FAILED", _r.preflight_cfg, cfg, False)
     pf["template_id"] = _r.get_template(pf)["id"]
-    v = pf.get("video")
+    tl = _r.render_timeline(pf)
+    v = _r._timeline_probe_src(tl, pf)
     edl = None
     if v and os.path.isfile(str(v)):
         _api._require_media_tools()
         info = _api._guarded("PROBE_FAILED", _r.probe, str(v))
         dur = float(info["duration"])
-        edl = _api._guarded("TIMELINE_FAILED", _r.render_edl, pf, info)
+        tl = _r.render_timeline(pf, dur)
+        if tl is None:
+            edl = _api._guarded("TIMELINE_FAILED", _r.render_edl, pf, info)
     else:
         dur = 5.0                          # same placeholder length render_still uses without a readable video
-    return pf, dur, edl
+    return pf, dur, edl, tl
 
 
 def _bg_image(bg, W, H):
@@ -227,15 +233,15 @@ def _captions(pf, edl=None):
 
 def _export(cfg, cache_dir):
     from PIL import Image
-    pf, dur, edl = _prepare(cfg)
+    pf, dur, edl, tl = _prepare(cfg)
     # P44C: a timeline with transitions is shorter than its placed time, and the items / cues are placed times: the export must
     # agree with the render, so it reports the composed duration and composed items.
-    tl = _r.render_timeline(pf) if isinstance(pf.get("timeline"), dict) else None
     tmp_c = None
     if tl is not None:
         from mt.timeline import composed_duration
         dur = composed_duration(tl)
         pf, tmp_c = _r.composed_cfg(pf, tl)
+        pf["_composed_duration"] = dur
     pf["_t2_still"] = True   # sprites for video-card previews use thumbnails; render_still can sample a real frame
     W, H = int(pf["canvas"][0]), int(pf["canvas"][1])
     tmp = tempfile.mkdtemp(prefix="montage_tl_")
@@ -296,15 +302,10 @@ def render_preview(cfg, t0, t1, scale, cache_dir=None, cancel=None):
         W, H = int(cfg["canvas"][0]), int(cfg["canvas"][1])
     except (KeyError, TypeError, ValueError, IndexError):
         raise _err("JOB_INVALID", "the job has no valid canvas", {}) from None
-    v = cfg.get("video")
-    if v and os.path.isfile(str(v)):
-        info = _api._guarded("PROBE_FAILED", _common.probe, str(v))
-        sd = float(info["duration"])
-        edl = _api._guarded("TIMELINE_FAILED", _r.render_edl, cfg, info)      # P28B: t0 / t1 are OUTPUT times
-        if edl is not None:
-            sd = edl.out_duration
-        if t1 > sd + 1e-6:
-            raise _err("PREVIEW_RANGE", "the preview interval ends after the source video", {"t1": t1, "source_duration": sd})
+    pf, sd, edl, tl = _prepare(cfg)
+    limit = _r.out_duration(tl) if tl is not None else edl.out_duration if edl is not None else sd
+    if (tl is not None or pf.get("video")) and t1 > limit + 1e-6:
+        raise _err("PREVIEW_RANGE", "the preview interval ends after the output", {"t1": t1, "duration": limit})
     w, h = max(2, 2 * int(round(W * scale / 2.0))), max(2, 2 * int(round(H * scale / 2.0)))
     dur = t1 - t0
     n = max(1, int(math.ceil(dur * PREVIEW_FPS - 1e-9)))

@@ -445,8 +445,17 @@ class ComposedMap:
         s, e = float(start), float(end)
         if e <= s:
             return None
-        a, b = self.src_to_out(s), self.src_to_out(e)
-        return (a, max(a, b))
+        # At a junction the outgoing end maps with its old offset and the incoming start with its new one.
+        # The image of a crossing span is contiguous (its pieces overlap), so keep its whole visible extent.
+        shift = self.shift_at(s)
+        lo, hi = s - shift, s - shift
+        for boundary, after in self.breaks:
+            if s < boundary < e:
+                hi = max(hi, boundary - shift)
+                lo = min(lo, boundary - after)
+                shift = after
+        hi = max(hi, e - shift)
+        return (max(0.0, lo), hi) if hi > max(0.0, lo) else None
 
 
 def _map_track(timeline, track_id=None):

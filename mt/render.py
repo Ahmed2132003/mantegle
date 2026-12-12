@@ -661,7 +661,10 @@ def _chain_video(ti, track, lay, idx, fps_s, scale, opaque, duration, bw, bh):
             cur = seg
         elif tr is not None:
             out = f"x{ti}_{i}"
-            parts.append(f"[{cur}][{seg}]xfade=transition={tr['type']}:duration={tr['duration']:.6f}:"
+            # concat (ramps and gaps) changes the time base and can clear the advertised frame rate.
+            a, b = f"tx{ti}_{i}a", f"tx{ti}_{i}b"
+            parts.append(f"[{cur}]fps={fps_s},settb=AVTB[{a}];[{seg}]fps={fps_s},settb=AVTB[{b}]")
+            parts.append(f"[{a}][{b}]xfade=transition={tr['type']}:duration={tr['duration']:.6f}:"
                          f"offset={max(0.0, pos - tr['duration']):.6f}[{out}]")
             cur = out
         else:
@@ -1064,38 +1067,87 @@ def _edl_cfg(cfg, edl):
 
 
 def composed_cfg(cfg, tl):
-    """P44C: (the cfg the items are built from, a temp folder to delete or None).
+    """Map authored placed-time overlay windows once, before any consumer (bakers, stills or sprite export).
 
-    A timeline's transitions overlap clips, so its composed time is shorter than its placed time (composed_duration). Items are
-    written in PLACED time, so after a transition (or a speed change / freeze before them) they would sit late. This returns a
-    deep copy whose timed keys - texts, elements, video_layers and the template's own registered keys, through mt.edl's
-    registry - and whose caption cues are in COMPOSED time, so an item placed at 6 s lands where the picture at 6 s lands.
-
-    Identity (the very same cfg, no temp folder) when the timeline has no transition: a job with nothing to shift builds exactly
-    the items it built before, byte for byte.
+    Ramps, speed and freezes determine each clip's *placed* length, so only transition overlap changes that clock.
+    The single-source EDL is lossy for gaps, overlaps and freezes; use the actual composed timeline layout instead.
     """
-    from mt.timeline import composed_map, remap_cfg_to_composed
+    from mt.timeline import composed_map
     if tl is None:
         return cfg, None
     cmap = composed_map(tl)
     if cmap.identity():
         return cfg, None
-    from mt.edl import remap_cues
-    out = remap_cfg_to_composed(cfg, tl)
+    from copy import deepcopy
+    from mt.captions import find_trigger, load_words_doc
+    from mt.edl import remap_cfg_timing, remap_cues
+
+    placed = deepcopy(cfg)
+    placed["template_id"] = get_template(placed)["id"]
+    streams = caption_streams(placed)
+    cues_by_stream = []
+    for c in streams:
+        try:
+            cues_by_stream.append(parse_srt(c["srt"]))
+        except (OSError, ValueError, KeyError):
+            cues_by_stream.append([])
+    # Resolve each card's spoken trigger in placed time, before remapping the complete hold/window.
+    tid = placed["template_id"]
+    if tid in (1, 4):
+        cards, hold = placed.get("cards"), 4.0
+    elif tid in (2, 3):
+        cards, hold = (placed.get(f"t{tid}") or {}).get("cards"), 4.0
+    else:
+        cards, hold = (placed.get("t4") or {}).get("cards"), 5.0
+        if isinstance(cards, dict) and "media" not in cards:
+            cards = cards.get("cards")
+        if isinstance(cards, dict):
+            cards = [cards]
+    for card in cards or []:
+        if not isinstance(card, dict):
+            continue
+        phrase = card.get("trigger")
+        if isinstance(phrase, str) and phrase.strip():
+            for cues in cues_by_stream:
+                at = find_trigger(cues, phrase.strip())
+                if at is not None:
+                    card["start"], card["trigger"] = at, ""
+                    break
+        if card.get("hold") is None:
+            card["hold"] = hold
+        if tid == 5 and str(card.get("media", "")).lower() == "original" and card.get("seg_start") is None:
+            # Original footage still starts at the authored source offset, not the new canvas window.
+            card["seg_start"] = card.get("start", 0)
+    out = remap_cfg_timing(cmap, placed)
+    if streams:
+        out["captions"] = streams
     tmp = tempfile.mkdtemp(prefix="montage_composed_")
-    streams = out.get("captions")
-    if isinstance(streams, list):
-        for i, c in enumerate(streams):
-            if not isinstance(c, dict) or not c.get("srt"):
-                continue
-            try:
-                cues = parse_srt(c["srt"])
-            except (OSError, ValueError):
-                continue                      # unreadable SRT: leave the stream as it was
-            p = os.path.join(tmp, "cap%d.srt" % i)
-            _srt_write(remap_cues(cmap, cues), p)
-            c["srt"] = p
-    return out, tmp
+    try:
+        for i, (c, cues) in enumerate(zip(streams, cues_by_stream)):
+            if cues:
+                p = os.path.join(tmp, "cap%d.srt" % i)
+                mapped = sorted(remap_cues(cmap, cues), key=lambda cue: cue[0])
+                _srt_write(mapped, p)
+                c["srt"] = p
+            words = load_words_doc(c.get("words_json"))
+            if words:
+                entries = [{"text": text, "start": s, "end": e, "prob": None} for text, s, e in words]
+                mapped_words = sorted(remap_cues(cmap, entries), key=lambda w: w["start"])
+                for w in mapped_words:
+                    w["start"], w["end"] = round(w["start"], 3), round(w["end"], 3)
+                p = os.path.join(tmp, "words%d.json" % i)
+                Path(p).write_text(json.dumps({"version": 1, "language": "", "model": "", "duration": out_duration(tl),
+                                              "words": mapped_words, "segments": []}), encoding="utf-8")
+                c["words_json"] = p
+        return out, tmp
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+
+def out_duration(tl):
+    from mt.timeline import composed_duration
+    return composed_duration(tl)
 
 
 def _frame_at(video, t):
@@ -1253,21 +1305,30 @@ def render(cfg):
     # temp folders live next to the output file (not on the system drive)
     Path(cfg["output"]).parent.mkdir(parents=True, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="montage_", dir=str(Path(cfg["output"]).parent))
+    timing_tmp = None
     try:
+        tl = render_timeline(cfg)
+        _require_ffmpeg()
+        source = _timeline_probe_src(tl, cfg)
+        info = probe(source) if source else _timeline_default_info(cfg, tl) if tl is not None else None
+        if tl is not None:
+            tl = render_timeline(cfg, info["duration"])
+        cfg, timing_tmp = composed_cfg(cfg, tl)
+        if tl is not None:
+            cfg = {**cfg, "_composed_duration": out_duration(tl)}
+        bake_info = {**info, "duration": out_duration(tl)} if tl is not None else info
         # the template builds its static background (and split background) into cfg
         get_template(cfg)["build_background"](cfg, tmp)
         if ctx is not None:
             ctx.check_cancel()
-        _require_ffmpeg()
         _edl_video_layers(cfg)                                        # P28B: layer windows are output times before the proxies are cut
         if cfg["template_id"] == 3 and cfg.get("video_layers"):       # T3: video layers with place "side" become baked cards beside the frame
             from mt.templates.t3.layout import t3_split_side_video_layers
             cfg["video_layers"], cfg["_t3_side_vl"] = t3_split_side_video_layers(cfg)
         prepare_stabilisation(cfg, tmp)                          # P41: vidstab pass 1 (no-op without cfg["timeline"])
-        _psrc = _timeline_probe_src(render_timeline(cfg) if isinstance(cfg.get("timeline"), dict) else None, cfg)
-        pre = prepare_video_layers(cfg, probe(_psrc), tmp) if cfg.get("video_layers") else None
+        pre = prepare_video_layers(cfg, bake_info, tmp) if cfg.get("video_layers") else None
         _hook = get_template(cfg).get("prepare_layers")      # only Template 2 registers one (t2_prepare_card_layers); render.py must not import template code
-        cards = _hook(cfg, probe(_psrc), tmp) if _hook and cfg["template_id"] in (2, 3, 5) else []
+        cards = _hook(cfg, bake_info, tmp) if _hook and cfg["template_id"] in (2, 3, 5) else []
         if pre is not None or cards:
             cfg["video_layers"] = (pre or []) + cards      # floating video cards last = on top
         if ctx is not None:
@@ -1285,6 +1346,8 @@ def render(cfg):
             _render(cfg)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        if timing_tmp:
+            shutil.rmtree(timing_tmp, ignore_errors=True)
 
 
 def _render(cfg):
@@ -1325,12 +1388,7 @@ def _render(cfg):
         ctx.out_duration = duration
 
     print("\nPreparing texts, captions and elements...")
-    _icfg, _itmp = composed_cfg(cfg, tl)                        # P44C: items in COMPOSED time when a transition shifts them
-    try:
-        items = build_items(_icfg, duration if tl is not None else info["duration"], edl)   # P28B: every item is in output time
-    finally:
-        if _itmp:
-            shutil.rmtree(_itmp, ignore_errors=True)
+    items = build_items(cfg, duration if tl is not None else info["duration"], edl)
     print(f"   {len(items)} timeline items ready.")
 
     out_path = cfg["output"]
@@ -1476,6 +1534,39 @@ def _first_frame(video, size_hint=None):
             pass
 
 
+def _draw_video_layers_still(img, cfg, t):
+    """Draw real video-overlay frames at the already mapped window, in the render's layer order."""
+    box = cfg["video_box"]
+    for layer in cfg.get("video_layers") or []:
+        s, e = float(layer["start"]), float(layer["end"])
+        if not s <= t < e:
+            continue
+        if cfg["template_id"] == 3 and str(layer.get("place") or "").strip().lower() == "side":
+            continue  # the T3 side-card builder draws this separately
+        frame = _frame_at(layer["path"], t - s)
+        if frame is None:
+            continue
+        W, H = video_layer_area(cfg, layer)
+        fit = layer.get("mode", "fill") != "fill"
+        r = (min if fit else max)(W / frame.width, H / frame.height)
+        scaled = frame.resize((max(2, round(frame.width * r)), max(2, round(frame.height * r))), Image.LANCZOS)
+        if not fit:
+            l, top = max(0, (scaled.width - W) // 2), max(0, (scaled.height - H) // 2)
+            scaled = scaled.crop((l, top, l + W, top + H))
+        if layer.get("area", "box") == "canvas":
+            ax, ay = 0, 0
+        else:
+            base = split_boxes(cfg)[1] if cfg.get("split") and cfg.get("_split_bg") else box
+            ax, ay = base["x"], base["y"]
+        if layer.get("_xy"):
+            ax, ay = layer["_xy"]
+        elif fit:
+            ax, ay = ax + (W - scaled.width) // 2, ay + (H - scaled.height) // 2
+        fade = float(layer.get("fade", 0.3))
+        alpha = min(1, (t - s) / fade) * (1 - min(1, max(0, (t - max(s, e - fade)) / fade))) if fade > 0 else 1
+        img.paste(scaled, (ax, ay), Image.new("L", scaled.size, round(alpha * 255)))
+
+
 def render_still(cfg, out_png, t=0.5):
     """ONE png of the final composite at time t (default 0.5 s), in about a second - no video encoding.
     Video = the frame of cfg['video'] at that moment (mid-grey placeholder when there is no readable video).
@@ -1489,7 +1580,7 @@ def render_still(cfg, out_png, t=0.5):
     tl = render_timeline(cfg) if isinstance(cfg.get("timeline"), dict) else None        # P38: a still of the timeline
     _src0 = _timeline_probe_src(tl, cfg) if tl is not None else (cfg.get("video") if cfg.get("video") else None)
     info = probe(_src0) if _src0 and os.path.isfile(str(_src0)) else (_timeline_default_info(cfg, tl) if tl else None)
-    if tl is not None and info is not None:
+    if tl is not None and _src0 and info is not None:
         tl = render_timeline(cfg, info["duration"])
     edl = render_edl(cfg, info) if (info and tl is None) else None      # P28B: the frame-snapped EDL the render would use
     src_t = None
@@ -1497,7 +1588,11 @@ def render_still(cfg, out_png, t=0.5):
         src_t = edl.out_to_src(min(float(t), max(0.0, edl.out_duration - 1e-6)))
     W, H = cfg["canvas"]
     tmp = tempfile.mkdtemp(prefix="montage_still_")
+    timing_tmp = None
     try:
+        cfg, timing_tmp = composed_cfg(cfg, tl)
+        if tl is not None:
+            cfg = {**cfg, "_composed_duration": out_duration(tl)}
         get_template(cfg)["build_background"](cfg, tmp)
         bg = cfg["background"]
         if bg["type"] == "color":
@@ -1533,8 +1628,18 @@ def render_still(cfg, out_png, t=0.5):
             s = min(bw / frame.width, bh / frame.height)
             fr = frame.resize((max(2, int(frame.width * s)), max(2, int(frame.height * s))), Image.LANCZOS)
             img.paste(fr, (box["x"] + (bw - fr.width) // 2, box["y"] + (bh - fr.height) // 2))
+        # Box layers sit below the foreground plate, canvas layers above it, like build_ffmpeg_cmd.
+        layers = cfg.get("video_layers") or []
+        if edl is not None and layers:
+            from mt.edl import remap_cfg_timing
+            layers = remap_cfg_timing(edl, {"video_layers": layers})["video_layers"]
         if cfg.get("_t2_fg"):
-            img.alpha_composite(Image.open(cfg["_t2_fg"]).convert("RGBA"))
+            box_layers = [L for L in layers if L.get("area", "box") != "canvas"]
+            _draw_video_layers_still(img, {**cfg, "video_layers": box_layers}, t)
+            with Image.open(cfg["_t2_fg"]) as foreground:
+                img.alpha_composite(foreground.convert("RGBA"))
+            layers = [L for L in layers if L.get("area") == "canvas"]
+        _draw_video_layers_still(img, {**cfg, "video_layers": layers}, t)
         ph = cfg.get("_t2_playhead")
         if ph:
             out_dur = edl.out_duration if edl is not None else (info["duration"] if info else 5.0)
@@ -1545,12 +1650,7 @@ def render_still(cfg, out_png, t=0.5):
         if tl is not None:
             from mt.timeline import composed_duration as _tl_duration
             _idur = _tl_duration(tl)
-        _icfg, _itmp = composed_cfg(cfg, tl)      # P44C: items in COMPOSED time when a transition shifts them
-        try:
-            items = build_items(_icfg, _idur, edl)      # P28B: items in output time
-        finally:
-            if _itmp:
-                shutil.rmtree(_itmp, ignore_errors=True)
+        items = build_items(cfg, _idur, edl)
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         for it in items:
             if it.start <= t < it.end:
@@ -1565,3 +1665,5 @@ def render_still(cfg, out_png, t=0.5):
         return out_png
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        if timing_tmp:
+            shutil.rmtree(timing_tmp, ignore_errors=True)

@@ -450,6 +450,7 @@ register_timed_keys("t4.broll", **_T4)             # dict path
 # Template timed keys. Pattern: a span / hold maps the whole window; "start" is also a point so an item with no end / hold
 # (default hold, chapter that ends when the next one starts) still gets its start mapped (points skip keys a span / hold used).
 register_timed_keys("cards", holds=(("start", "hold"),), points=("start",), template_id=1)                # t1_tech.t1_build_items: cfg["cards"]
+register_timed_keys("cards", holds=(("start", "hold"),), points=("start",), template_id=4)  # Custom shares the HUD card renderer
 register_timed_keys("t2.chapters", spans=(("start", "end"),), points=("start",), template_id=2)           # t2_resolve_chapters: t2["chapters"]
 register_timed_keys("t2.cards", holds=(("start", "hold"),), points=("start",), template_id=2)             # t2_resolve_cards: t2["cards"]
 register_timed_keys("t2.about", spans=(("start", "end"),), points=("start",), template_id=2)               # verified: t2_cfg sets d["about"] = t2_norm_about(...) = the list of states itself (no "states" key)
