@@ -4574,6 +4574,12 @@ def _check_p27_edl(rec, quiet, feed, A, tmp):
     from mt.engine.edl_selftest import run_p27
     run_p27(rec)
 
+@selftest_check("P41: colour grading, LUTs, presets and the vidstab capability gate (filter strings, path escaping, renders)")
+def _check_p41_colour(rec, quiet, feed, A, tmp):
+    from mt.engine.colour_selftest import run_p41
+    run_p41(rec)
+
+
 @selftest_check("P40: clip speed, speed ramps, freeze frames and reverse (duration math, atempo chains, ramp segmentation)")
 def _check_p40_speed(rec, quiet, feed, A, tmp):
     from mt.engine.speed_selftest import run_p40

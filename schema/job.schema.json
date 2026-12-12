@@ -20,6 +20,11 @@
     "layers": {"type": "array"},
     "texts": {"type": "array", "items": {"type": "object"}},
     "elements": {"type": "array", "items": {"type": "object"}},
+    "colour": {
+      "type": ["object", "null"],
+      "description": "P41: the GLOBAL grade, applied to the whole finished frame. A clip may carry its own colour with the same keys (applied to that clip first). Rules: mt.colour.",
+      "$ref": "#/definitions/colour"
+    },
     "output": {"type": "string"},
     "edl": {
       "type": ["object", "null"],
@@ -71,6 +76,8 @@
                     "out": {"type": "number", "exclusiveMinimum": 0},
                     "start": {"type": "number", "minimum": 0},
                     "speed": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+                    "colour": {"$ref": "#/definitions/colour"},
+                    "stabilise": {"type": "boolean", "description": "P41: two-pass vidstab stabilisation of this clip (needs an ffmpeg with the vidstab filters; otherwise the clip renders unstabilised with a message)."},
                     "transitions": {
                       "type": "object",
                       "description": "P39: the transition joining this clip to its neighbours. 'out' joins it to the next clip on the track, 'in' to the previous one; either side may declare it, and it only applies when the two clips touch. The effective duration is clamped to both clips (mt.timeline.transition_before).",
@@ -103,6 +110,22 @@
     }
   },
   "definitions": {
+    "colour": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "preset": {"type": "string", "enum": ["none", "cinematic", "warm", "cool", "vivid", "mono", "faded"]},
+        "lut": {"type": ["string", "null"]},
+        "brightness": {"type": "number", "minimum": -1, "maximum": 1},
+        "contrast": {"type": "number", "minimum": 0, "maximum": 4},
+        "saturation": {"type": "number", "minimum": 0, "maximum": 4},
+        "gamma": {"type": "number", "minimum": 0.1, "maximum": 10},
+        "temperature": {"type": "number", "minimum": -100, "maximum": 100},
+        "tint": {"type": "number", "minimum": -100, "maximum": 100},
+        "vignette": {"type": "number", "minimum": 0, "maximum": 1},
+        "sharpen": {"type": "number", "minimum": 0, "maximum": 2}
+      }
+    },
     "transition": {
       "type": "object",
       "required": ["type"],

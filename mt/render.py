@@ -312,6 +312,66 @@ def _build_items(cfg, duration):
 
 
 # ---- P38: multi-clip timeline ------------------------------------------------------------------------------------
+_VIDSTAB = []
+
+
+def vidstab_available():
+    """P41: does this ffmpeg build carry both vidstab filters? Cached; a missing filter disables stabilisation with a message
+    instead of failing a render."""
+    if _VIDSTAB:
+        return _VIDSTAB[0]
+    ok = False
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-filters"], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True)
+        listing = (r.stdout or "") if r.returncode == 0 else ""
+        # the listing has one filter per line (" ... vidstabdetect V->V ..."); "-h filter=X" is useless here because ffmpeg
+        # prints "Unknown filter 'X'" to stdout and still exits 0.
+        names = {line.split()[1] for line in listing.splitlines() if len(line.split()) > 2 and "->" in line}
+        ok = {"vidstabdetect", "vidstabtransform"} <= names
+    except Exception:
+        ok = False
+    _VIDSTAB.append(ok)
+    return ok
+
+
+def prepare_stabilisation(cfg, tmpdir):
+    """P41: vidstab is a TWO-PASS filter, so every clip that asks for it gets its detection pass run now and the transform file
+    handed to the graph (cfg["timeline"] clips get a "_stab" path). Returns the number of clips stabilised. When the build has no
+    vidstab the clips are left alone and one message says so."""
+    from mt.timeline import normalise
+    raw = cfg.get("timeline")
+    if not isinstance(raw, dict):
+        return 0
+    tl = normalise(raw)
+    wanted = [c for t in tl["tracks"] for c in t["clips"] if c.get("stabilise")]
+    if not wanted:
+        return 0
+    if not vidstab_available():
+        _warn("stabilisation was requested but this ffmpeg has no vidstab filters - those clips render unstabilised")
+        return 0
+    done = 0
+    for i, clip in enumerate(wanted):
+        trf = os.path.join(tmpdir, "stab%d.trf" % i)
+        r = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-i", str(clip["src"]),
+                            "-vf", "vidstabdetect=shakiness=5:accuracy=9:result=" + _stab_escape(trf),
+                            "-f", "null", "-"], stdin=subprocess.DEVNULL, capture_output=True)
+        if r.returncode != 0 or not os.path.isfile(trf):
+            _warn("stabilisation of '%s' failed - that clip renders unstabilised" % Path(str(clip["src"])).name)
+            continue
+        clip["_stab"] = trf
+        done += 1
+    if done:
+        cfg["timeline"] = {"version": tl["version"], "tracks": tl["tracks"]}
+    return done
+
+
+def _stab_escape(path):
+    """The transforms file path for a vidstab filter argument (same escaping rules as a LUT path)."""
+    from mt.colour import escape_path
+    return escape_path(path)
+
+
 def render_timeline(cfg, duration=None):
     """The timeline the render composes, or None. None means: no cfg["timeline"] (the legacy single video), an empty one, or
     one that is exactly the legacy single clip, so a job that was merely upgraded still renders the identical command."""
@@ -337,7 +397,8 @@ def _is_legacy_timeline(tl, cfg, duration=None):
         return False
     c = tl["tracks"][0]["clips"][0]
     if (abs(float(c["start"])) > 1e-9 or abs(float(c["in"])) > 1e-9 or abs(float(c.get("speed", 1.0)) - 1.0) > 1e-9
-            or c.get("ramp") or c.get("freeze") or c.get("reverse") or c.get("transitions")):
+            or c.get("ramp") or c.get("freeze") or c.get("reverse") or c.get("transitions")
+            or c.get("colour") or c.get("stabilise")):
         return False
     if not cfg.get("video"):
         return False
@@ -475,7 +536,16 @@ def _clip_video(tag, clip, track, idx, fps_s, scale, fmt):
             chain = (f"trim=start={p['in']:.6f}:end={p['out']:.6f},setpts=PTS-STARTPTS"
                      + (",reverse" if p.get("reverse") else "")
                      + (f",setpts=(PTS-STARTPTS)/{p['speed']:.9f}" if abs(p["speed"] - 1.0) > 1e-9 else "")
-                     + f",fps={fps_s},{scale},setsar=1,format={fmt}")
+                     + f",fps={fps_s}")
+            if clip.get("_stab"):                        # P41: the two-pass stabilisation prepared before the render
+                chain += ",vidstabtransform=input=%s:smoothing=10:zoom=3" % _stab_escape(clip["_stab"])
+            chain += f",{scale},setsar=1"
+            if clip.get("colour"):                       # P41: the clip's grade, before the pixel format is finalised
+                from mt.colour import colour_filter
+                _cf = colour_filter(clip["colour"], allow_missing_lut=True)
+                if _cf:
+                    chain += "," + _cf
+            chain += f",format={fmt}"
             parts.append(f"[{idx[clip['src']]}:v]{chain}[{lab}]")
         labels.append(lab)
     if len(labels) == 1:
@@ -840,13 +910,20 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
                f"eof_action=repeat:format=auto[tph]")
         cur = "tph"
     fc += f";[{cur}][2:v]overlay=0:0:format=auto,format=yuv420p[out]"
+    _outl = "out"
+    if cfg.get("colour"):                     # P41: the GLOBAL grade, on the finished frame
+        from mt.colour import colour_filter
+        _gc = colour_filter(cfg["colour"], allow_missing_lut=True)
+        if _gc:
+            fc += f";[out]{_gc},format=yuv420p[outc]"
+            _outl = "outc"
     _ex = cfg.get("_export")                  # P21: resolved export settings; absent = the legacy command, byte-identical
-    _lab = "[out]"
+    _lab = f"[{_outl}]"
     if _ex:
         from mt.engine.export import post_filter
         _pf = post_filter(_ex, (W, H), fps)
         if _pf:
-            fc += f";[out]{_pf},format=yuv420p[outx]"
+            fc += f";[{_outl}]{_pf},format=yuv420p[outx]"
             _lab = "[outx]"
     _ag = None                                  # P33: cfg["audio"] chain; None (the default) = the command below is unchanged
     if isinstance(cfg.get("audio"), dict) and cfg["audio"].get("on"):
@@ -1110,6 +1187,7 @@ def render(cfg):
         if cfg["template_id"] == 3 and cfg.get("video_layers"):       # T3: video layers with place "side" become baked cards beside the frame
             from mt.templates.t3.layout import t3_split_side_video_layers
             cfg["video_layers"], cfg["_t3_side_vl"] = t3_split_side_video_layers(cfg)
+        prepare_stabilisation(cfg, tmp)                          # P41: vidstab pass 1 (no-op without cfg["timeline"])
         _psrc = _timeline_probe_src(render_timeline(cfg) if isinstance(cfg.get("timeline"), dict) else None, cfg)
         pre = prepare_video_layers(cfg, probe(_psrc), tmp) if cfg.get("video_layers") else None
         _hook = get_template(cfg).get("prepare_layers")      # only Template 2 registers one (t2_prepare_card_layers); render.py must not import template code

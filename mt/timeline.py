@@ -18,7 +18,8 @@ INVARIANTS (normalise() enforces all of them and never repairs silently):
   2. kind in TRACK_KINDS.
   3. every clip: src non-empty, in >= 0, out > in, out - in >= MIN_CLIP, start >= 0, speed in SPEED_MIN..MAX_SPEED,
      pitch in PITCH_MODES, reverse a bool (and at most REVERSE_MAX seconds of source), freeze {at, duration} with
-     at inside [in, out] and duration > 0, ramp a list of {at, speed} keyframes inside the clip.
+     at inside [in, out] and duration > 0, ramp a list of {at, speed} keyframes inside the clip, colour a validated grade
+     (rules: mt.colour), stabilise a bool (P41).
   4. clips of one track may not overlap; they are returned sorted by start.
   5. transitions are validated (P39 owns their meaning: they only join touching clips, clamped to both).
 
@@ -227,6 +228,14 @@ def _clean_clip(raw, track_id, seen_ids):
         if keys[0]["at"] > a + EPS:
             raise TimelineError("BAD_RAMP", "clip %r ramp must start at or before its in point" % cid)
         out["ramp"] = keys
+    if raw.get("colour") is not None:
+        from mt.colour import ColourError, clean_colour
+        try:
+            out["colour"] = clean_colour(raw["colour"])
+        except ColourError as e:
+            raise TimelineError(e.code, "clip %r colour: %s" % (cid, e)) from None
+    if raw.get("stabilise"):
+        out["stabilise"] = True
     if raw.get("transitions") is not None:
         out["transitions"] = _clean_transitions(raw["transitions"], cid)
     return out

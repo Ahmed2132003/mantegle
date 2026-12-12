@@ -1,0 +1,149 @@
+{
+ "manifest_version": 1,
+ "key": "colour",
+ "name_en": "Colour",
+ "name_ar": "الألوان",
+ "scope": "job.colour and timeline.tracks[].clips[].colour",
+ "notes": "P41: the same keys at both scopes. The chain order is fixed (lut3d, eq, colorbalance, vignette, unsharp). A preset is merged under the explicit keys. temperature/tint are an approximation, not a white-balance model.",
+ "order": [
+  "lut",
+  "brightness",
+  "contrast",
+  "saturation",
+  "gamma",
+  "temperature",
+  "tint",
+  "vignette",
+  "sharpen"
+ ],
+ "fields": [
+  {
+   "path": "lut",
+   "type": "media",
+   "label_en": "LUT file (.cube/.3dl)",
+   "label_ar": "ملف LUT",
+   "default": ""
+  },
+  {
+   "path": "brightness",
+   "type": "number",
+   "label_en": "Brightness",
+   "label_ar": "السطوع",
+   "default": 0,
+   "min": -1.0,
+   "max": 1.0
+  },
+  {
+   "path": "contrast",
+   "type": "number",
+   "label_en": "Contrast",
+   "label_ar": "التباين",
+   "default": 1,
+   "min": 0.0,
+   "max": 4.0
+  },
+  {
+   "path": "saturation",
+   "type": "number",
+   "label_en": "Saturation",
+   "label_ar": "التشبع",
+   "default": 1,
+   "min": 0.0,
+   "max": 4.0
+  },
+  {
+   "path": "gamma",
+   "type": "number",
+   "label_en": "Gamma",
+   "label_ar": "جاما",
+   "default": 1,
+   "min": 0.1,
+   "max": 10.0
+  },
+  {
+   "path": "temperature",
+   "type": "number",
+   "label_en": "Temperature",
+   "label_ar": "حرارة اللون",
+   "default": 0,
+   "min": -100.0,
+   "max": 100.0
+  },
+  {
+   "path": "tint",
+   "type": "number",
+   "label_en": "Tint",
+   "label_ar": "الصبغة",
+   "default": 0,
+   "min": -100.0,
+   "max": 100.0
+  },
+  {
+   "path": "vignette",
+   "type": "number",
+   "label_en": "Vignette",
+   "label_ar": "تعتيم الأطراف",
+   "default": 0,
+   "min": 0.0,
+   "max": 1.0
+  },
+  {
+   "path": "sharpen",
+   "type": "number",
+   "label_en": "Sharpen",
+   "label_ar": "حدة",
+   "default": 0,
+   "min": 0.0,
+   "max": 2.0
+  },
+  {
+   "path": "preset",
+   "type": "enum",
+   "label_en": "Preset",
+   "label_ar": "إعداد جاهز",
+   "default": "none",
+   "options": [
+    "cinematic",
+    "cool",
+    "faded",
+    "mono",
+    "none",
+    "vivid",
+    "warm"
+   ]
+  }
+ ],
+ "presets": {
+  "none": {},
+  "cinematic": {
+   "contrast": 1.12,
+   "saturation": 0.92,
+   "temperature": -8,
+   "vignette": 0.25
+  },
+  "warm": {
+   "temperature": 28,
+   "saturation": 1.05,
+   "brightness": 0.03
+  },
+  "cool": {
+   "temperature": -28,
+   "saturation": 0.95
+  },
+  "vivid": {
+   "saturation": 1.35,
+   "contrast": 1.1,
+   "sharpen": 0.4
+  },
+  "mono": {
+   "saturation": 0.0,
+   "contrast": 1.15
+  },
+  "faded": {
+   "contrast": 0.85,
+   "saturation": 0.8,
+   "brightness": 0.06,
+   "gamma": 1.1
+  }
+ }
+}
