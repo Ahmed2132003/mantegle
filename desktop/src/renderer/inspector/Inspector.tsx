@@ -19,7 +19,7 @@ import { ColourPanel } from './ColourPanel';
 import { KeyframeEditor } from './KeyframeEditor';
 import { SpeedControls } from './SpeedControls';
 import { TransitionPicker } from './TransitionPicker';
-import { findClip, setColour, setKeyframes, setLut, setSpeed, setTransition } from './inspectorCommands';
+import { findClip, findItem, itemDuration, itemsFor, ITEM_KINDS, setColour, setKeyframes, setLut, setSpeed, setTransition } from './inspectorCommands';
 import type { InspectorCommand, InspectorHost, ItemKind, SpeedPatch } from './inspectorCommands';
 import { PREVIEW_NOTES, clipStart } from './previewFlags';
 import type { InspectorEdit } from './previewFlags';
@@ -88,8 +88,7 @@ export function Inspector({
 
   const item = useMemo(() => {
     if (!host || target?.kind !== 'item') return null;
-    const list = host[target.itemKind];
-    return Array.isArray(list) ? (list[target.index] ?? null) : null;
+    try { return findItem(host, target.itemKind, target.index); } catch { return null; }
   }, [host, target]);
 
   if (!job) {
@@ -220,7 +219,7 @@ export function Inspector({
       {target.kind === 'item' && item && tab === 'keyframes' ? (
         <KeyframeEditor
           tracks={safeTracks(item['keyframes'])}
-          duration={Math.max(0.1, Number(item['end'] ?? 0) - Number(item['start'] ?? 0))}
+          duration={itemDuration(host!, target.itemKind, item)}
           onChange={(tracks) => onCommand(setKeyframes(target.itemKind, target.index, tracks ?? {}))}
         />
       ) : null}
@@ -252,7 +251,8 @@ const parseTarget = (value: string): InspectorTarget => {
   if (value.startsWith('clip:')) return { kind: 'clip', clipId: value.slice(5) };
   if (value.startsWith('item:')) {
     const [, itemKind, index] = value.split(':');
-    return { kind: 'item', itemKind: itemKind as ItemKind, index: Number(index) };
+    if (ITEM_KINDS.includes(itemKind as ItemKind))
+      return { kind: 'item', itemKind: itemKind as ItemKind, index: Number(index) };
   }
   return null;
 };
@@ -372,10 +372,13 @@ interface Option {
 function buildOptions(job: Record<string, unknown> | null): Option[] {
   const out: Option[] = [];
   if (!job) return out;
-  for (const kind of ['texts', 'elements'] as const) {
-    const list = job[kind];
-    if (!Array.isArray(list)) continue;
-    list.forEach((_, i) => out.push({ value: `item:${kind}:${i}`, label: `${kind} ${i + 1}` }));
+  const activeCards = ({ 1: 'cards', 2: 't2.cards', 3: 't3.cards', 4: 'cards', 5: 't4.cards' } as Record<number, ItemKind>)[Number(job.template_id ?? 1)];
+  for (const kind of ITEM_KINDS) {
+    if (kind.endsWith('cards') && kind !== activeCards) continue;
+    itemsFor(job, kind).forEach((item, i) => {
+      if (item && typeof item === 'object' && !Array.isArray(item))
+        out.push({ value: `item:${kind}:${i}`, label: `${kind} ${i + 1}` });
+    });
   }
   return out;
 }

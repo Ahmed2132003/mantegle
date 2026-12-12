@@ -222,9 +222,9 @@ describe('the preview banner', () => {
     expect(frame).toHaveBeenCalledWith(2);
   });
 
-  test('the keyframe tab is exact, and the button is disabled without an engine', () => {
+  test('the keyframe tab describes its preview and disables the button without an engine', () => {
     render(<Inspector job={job()} target={ITEM} onCommand={() => {}} />);
-    expect(screen.getByTestId('inspector-preview-note').textContent).toContain('exact');
+    expect(screen.getByTestId('inspector-preview-note').textContent).toContain('The preview applies these keyframes');
     expect(button('inspector-accurate-frame').disabled).toBe(true);
   });
 

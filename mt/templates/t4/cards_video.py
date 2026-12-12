@@ -19,6 +19,7 @@ from PIL import Image
 from mt.anim import anim_state
 from mt.common import FFMPEG, _read_exact
 from mt.draw import draw_item
+from mt.keyframes import item_tracks, state_with_tracks
 from mt.templates.t4.cards import _make_item, t4_card_plans
 from mt.templates.t4.cards_art import t4_card_mask
 from mt.templates.t4.warn import t4_warn
@@ -109,7 +110,7 @@ def _bake(cfg, plan, n, tmpdir, info, dur_eff):
     s0, e_true = win
     e = min(e_true, dur_eff)
     nfr = max(1, int(math.ceil((e - s0) * fps_f)))
-    x0, y0, x1, y1 = _extent(plan, W, H)
+    x0, y0, x1, y1 = (0, 0, W, H) if item_tracks(c) else _extent(plan, W, H)
     Wp, Hp = x1 - x0, y1 - y0
     px, py, cw, ch = plan["pic"]
     mask, need = t4_card_mask(cw, ch), cw * ch * 3
@@ -133,7 +134,8 @@ def _bake(cfg, plan, n, tmpdir, info, dur_eff):
             else:
                 it.sprite = spr
             canvas = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0))
-            draw_item(canvas, it, anim_state(it.anim, it.progress(s0 + i / fps_f), W, H))
+            t = s0 + i / fps_f
+            draw_item(canvas, it, state_with_tracks(it, t, anim_state(it.anim, it.progress(t), W, H)))
             wr.stdin.write(canvas.tobytes())
         wr.stdin.close()
     except (BrokenPipeError, OSError):
@@ -141,7 +143,9 @@ def _bake(cfg, plan, n, tmpdir, info, dur_eff):
     finally:
         rd.kill()
         rd.wait()
-    err = wr.stderr.read().decode("utf-8", "replace")
+        rd.stdout.close()
+    with wr.stderr:
+        err = wr.stderr.read().decode("utf-8", "replace")
     if wr.wait() != 0 or not os.path.isfile(out):
         raise RuntimeError(err[-300:] or "FFmpeg could not write the clip")
     return {"path": out, "start": s0, "end": e, "area": "canvas", "mode": "fit", "fade": 0.0, "_xy": [x0, y0]}

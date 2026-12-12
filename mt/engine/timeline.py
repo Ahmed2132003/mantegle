@@ -23,7 +23,7 @@ from mt import render as _r
 from mt.engine import api as _api
 from mt.engine import events as _ev
 
-ENGINE_VERSION = "mt-engine-p10.1"       # bump whenever rendering output may change: it is part of every cache key
+ENGINE_VERSION = "mt-engine-p10.2"       # bump whenever rendering output may change: it is part of every cache key
 PREVIEW_FPS = 5.0
 PREVIEW_MAX_SECONDS = 30.0
 _LOCK = threading.RLock()
@@ -195,7 +195,9 @@ def _item_record(idx, it, cache_dir):
                              round(float(it.dur), 4), bool(it.out), round(float(it.opacity), 4), bool(it.rtl)]).encode())[:12]
     return {"id": f"it{idx:03d}_{ident}", "sprite_png": png, "start": start, "end": end, "cx": cx, "cy": cy,
             "anim": it.anim, "anim_dur": float(it.dur), "out": bool(it.out), "opacity": float(it.opacity),
-            "rtl": bool(it.rtl), "w": spr.width, "h": spr.height}
+            "rtl": bool(it.rtl), "w": spr.width, "h": spr.height,
+            **({"keyframes": it.tracks, "keyframe_start": float(it.track_start),
+                **({"tile_progress": True} if it.anim == "t4_pop" and type(it).__name__ == "TileItem" else {})} if it.tracks else {})}
 
 
 def _captions(pf, edl=None):
@@ -222,6 +224,7 @@ def _export(cfg, cache_dir):
         from mt.timeline import composed_duration
         dur = composed_duration(tl)
         pf, tmp_c = _r.composed_cfg(pf, tl)
+    pf["_t2_still"] = True   # sprites for video-card previews use thumbnails; render_still can sample a real frame
     W, H = int(pf["canvas"][0]), int(pf["canvas"][1])
     tmp = tempfile.mkdtemp(prefix="montage_tl_")
     try:

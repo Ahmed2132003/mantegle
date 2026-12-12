@@ -195,7 +195,8 @@ def _norm_cards(lst):
         slot = int(_num(c.get("slot")) or 1)
         out.append({"media": str(c["media"]), "trigger": str(c.get("trigger") or "").strip(), "start": _num(c.get("start")),
                     "hold": max(0.3, _num(c.get("hold")) or 4.0), "slot": slot if slot in (1, 2, 3) else 1,
-                    "label": str(c.get("label") or "").strip()})
+                    "label": str(c.get("label") or "").strip(),
+                    **({"keyframes": c["keyframes"]} if "keyframes" in c else {})})
     return out
 
 

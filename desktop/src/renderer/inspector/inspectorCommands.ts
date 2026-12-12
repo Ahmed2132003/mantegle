@@ -39,7 +39,40 @@ export class InspectorError extends Error {
   }
 }
 
-export type ItemKind = 'texts' | 'elements';
+export const ITEM_KINDS = ['texts', 'elements', 'layers', 'cards', 't2.cards', 't3.cards', 't4.cards'] as const;
+export type ItemKind = (typeof ITEM_KINDS)[number];
+
+const record = (v: unknown): Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+
+/** These paths are the renderer's card namespaces. T4 also accepts a single card or a bare array. */
+export function itemsFor(job: InspectorHost['job'], kind: ItemKind): readonly unknown[] {
+  if (!kind.includes('.')) return Array.isArray(job[kind]) ? (job[kind] as unknown[]) : [];
+  const [template] = kind.split('.');
+  const cards = record(job[template]).cards;
+  if (Array.isArray(cards)) return cards;
+  if (kind !== 't4.cards') return [];
+  const cfg = record(cards);
+  if ('media' in cfg) return [cfg];
+  return Array.isArray(cfg.cards) ? cfg.cards : [];
+}
+
+export function itemDuration(job: InspectorHost['job'], kind: ItemKind, item: Record<string, unknown>): number {
+  const start = Number(item.start ?? 0);
+  const end = Number(item.end);
+  if (item.end != null && end > start) return end - start;
+  if (kind === 'layers') {
+    const lastKey = Object.values(cleanTracksSafe(item.keyframes)).reduce((last, tr) =>
+      Math.max(last, tr?.points.at(-1)?.t ?? 0), 0);
+    return Math.max(10, lastKey, Number(job.duration) || 0);
+  }
+  if (kind.endsWith('cards')) return Number(item.hold) || (kind === 't4.cards' ? 5 : 4);
+  return 0.1;
+}
+
+function cleanTracksSafe(raw: unknown): KeyTracks {
+  try { return cleanTracks(raw); } catch { return {}; }
+}
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -72,11 +105,11 @@ export function findItem(
   kind: ItemKind,
   index: number,
 ): Record<string, unknown> {
-  const list = job?.[kind];
-  if (!Array.isArray(list) || index < 0 || index >= list.length) {
+  const value = itemsFor(job, kind)[index];
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new InspectorError('NOT_FOUND', `no ${kind}[${index}] in this job`);
   }
-  return list[index];
+  return record(value);
 }
 
 const withClip = (

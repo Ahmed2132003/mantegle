@@ -158,14 +158,15 @@ def _chamfer(x0, y0, x1, y1, c):
 # Timeline items
 # ----------------------------------------------------------------------------
 class Item:
-    __slots__ = ("sprite", "start", "end", "cx", "cy", "anim", "dur", "out", "opacity", "rtl", "tracks")
+    __slots__ = ("sprite", "start", "end", "cx", "cy", "anim", "dur", "out", "opacity", "rtl", "tracks", "track_start")
 
     def __init__(self, sprite, start, end, cx, cy, anim="fade", dur=0.5, out=True, opacity=1.0, rtl=False,
-                 tracks=None):
+                 tracks=None, track_start=None):
         self.sprite, self.start, self.end = sprite, start, end
         self.cx, self.cy = cx, cy
         self.anim, self.dur, self.out = anim, dur, out
         self.opacity, self.rtl = opacity, rtl
+        self.track_start = start if track_start is None else track_start
         self.tracks = tracks          # P42: validated keyframe tracks (mt.keyframes.clean_tracks), None = none
 
     def progress(self, t):
@@ -793,7 +794,8 @@ def t2_norm_cards(raw):
         out.append({"media": str(c["media"]).strip(), "label": str(c.get("label") or "").replace("\n", " ").strip(),
                     "icon": icon, "icon_path": ip, "slot": slot if slot in (1, 2, 3) else 1,
                     "start": _t2_num_or_none(c.get("start")), "trigger": str(c.get("trigger") or "").strip(),
-                    "hold": hold if hold and hold > 0.2 else 4.0})
+                    "hold": hold if hold and hold > 0.2 else 4.0,
+                    **({"keyframes": c["keyframes"]} if "keyframes" in c else {})})
     return out
 
 

@@ -1,4 +1,5 @@
 """mt.templates.t1_tech - moved from montage.py by tools/mt_move.py"""
+from mt.keyframes import item_tracks
 from mt.fonts import load_font, shape
 from mt.draw import CYAN, CYAN_TXT, Item, _draw_icon
 from mt.common import AR_DIGITS, IMAGE_EXTS, VIDEO_EXTS, ask, ask_choice, c_color, c_existing_file, c_float, c_int, c_percent, c_size_wh, c_time, clean_path, yn
@@ -272,7 +273,8 @@ def t1_build_items(cfg, duration, splits, lbox, rbox):
             spr = make_card_sprite(cd["l1"], cd.get("l2", ""), cd.get("icon"), cd.get("icon_path"),
                                    lay, tl, cd["font"], W)
             items.append(Item(spr, s0, e0, px * W, py * H,
-                              cd.get("anim", "pop"), cd.get("anim_dur", 0.45), True, 1.0))
+                              cd.get("anim", "pop"), cd.get("anim_dur", 0.45), True, 1.0,
+                              tracks=item_tracks(cd), track_start=cd["start"]))
     return items
 
 

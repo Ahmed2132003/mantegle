@@ -3,6 +3,8 @@
 // Optional painter-drawn captions come last.
 import { animState, itemProgress, previewSource } from '../../engine-ts/anim';
 import type { AnimTiming } from '../../engine-ts/anim';
+import { stateWithTracks } from '../inspector/keyframes';
+import type { KeyTracks } from '../inspector/keyframes';
 
 export interface TimelineItem extends AnimTiming {
   id: string;
@@ -11,6 +13,9 @@ export interface TimelineItem extends AnimTiming {
   cy: number;
   opacity: number;
   rtl: boolean;
+  keyframes?: KeyTracks;
+  keyframe_start?: number;
+  tile_progress?: boolean;
   w: number;
   h: number;
 }
@@ -265,7 +270,12 @@ function rotatedSize(w: number, h: number, degrees: number): { w: number; h: num
 
 /** Geometry of mt.draw.draw_item for one item at time t; null when nothing is drawn. */
 function placeItem(item: TimelineItem, t: number, W: number, H: number): DrawParams | null {
-  const s = animState(item.anim, itemProgress(item, t), W, H);
+  const progress = itemProgress(item, t);
+  const out = Math.min(item.anim_dur, (item.end - item.start) / 2);
+  const p = item.tile_progress && out > 1e-6 && (item.end - t) / out < 1 && t - item.start >= item.end - t
+    ? -Math.max(0, (item.end - t) / out) : progress;
+  const base = animState(item.anim, p, W, H);
+  const s = item.keyframes ? { ...base, ...stateWithTracks(base, item.keyframes, t - (item.keyframe_start ?? item.start)) } : base;
   const alpha = s.alpha * item.opacity;
   if (alpha < 0.004) return null;
 

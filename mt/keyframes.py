@@ -143,6 +143,19 @@ def eval_tracks(tracks, t):
     return {p: eval_track(tr, t) for p, tr in (tracks or {}).items()}
 
 
+def item_tracks(raw, warn=None):
+    """Read and validate optional item keyframes. Invalid tracks are ignored like invalid text tracks."""
+    value = (raw or {}).get("keyframes")
+    if not value:
+        return None
+    try:
+        return clean_tracks(value) or None
+    except KeyframeError as e:
+        if warn:
+            warn("keyframes ignored on one item: %s" % e)
+        return None
+
+
 def state_with_tracks(item, t, st, tracks=None):
     """P42: an item's draw state with its tracks applied. `st` is mt.draw's (alpha, dx, dy, scale, rot, reveal) tuple; the
     tracks are in ITEM-LOCAL seconds (t is the absolute timeline second and item.start is subtracted). A property without a
@@ -151,7 +164,7 @@ def state_with_tracks(item, t, st, tracks=None):
     if not tr:
         return st
     alpha, dx, dy, scale, rot, reveal = st
-    local = float(t) - float(item.start)
+    local = float(t) - float(getattr(item, "track_start", item.start))
     vals = eval_tracks(tr, local)
     if "x" in vals:
         dx = float(vals["x"])

@@ -14,9 +14,11 @@ from mt.captions import (caption_streams, find_trigger, parse_srt, stream_groups
                          t2_subline_sprite)
 from mt.common import (AR_DIGITS, D, FFMPEG, IMAGE_EXTS, VIDEO_EXTS, _read_exact, ask, ask_choice, c_color, c_existing_file,
                        c_float, c_int, c_percent, c_time, yn)
+from mt.keyframes import item_tracks, state_with_tracks
 from mt.draw import Item, draw_item, t2_paint, t2_poly_mask, t2_rgb, t2_size_for_cap, t2_text_mask
 from mt.fonts import is_rtl_text, t2_font
-from mt.render import _first_frame
+from mt.render import _first_frame, _frame_at
+from mt.common import probe
 from mt.templates.t3.static import t3_warn, K, VIDEO_BOX, _P, t3_cfg, t3_font, t3_frame_quad
 
 # poster geometry (941x1672) of the pieces, relative to the poster frame bbox (22,182)-(627,955)
@@ -502,13 +504,23 @@ def t3_card_items(cfg, duration, box=None, with_video=False):
         if (r["kind"] == "video" and not with_video) or not _vis(r["start"], r["end"]):
             continue
         try:
-            media = _first_frame(r["media"]) if r["kind"] == "video" else Image.open(r["media"])
+            if r["kind"] == "video":
+                still_t = cfg.get("_item_still_time")
+                media = None
+                if still_t is not None and r["start"] <= still_t < r["end"]:
+                    length = float(probe(r["media"])["duration"])
+                    local_t = (still_t - r["start"]) % length if length > 0 else 0.0
+                    media = _frame_at(r["media"], local_t)
+                if media is None:
+                    media = _first_frame(r["media"])
+            else:
+                media = Image.open(r["media"])
             if media is not None and r["kind"] != "video":
                 media.load()
         except Exception as e:
             t3_warn(f"   [!] floating card media unreadable ({e}): {r['media']}")
             media = None
-        items.append(Item(_card_sprite_for(cfg, r, media), r["start"], r["end"], r["cx"], r["cy"], r["anim"], r["dur"], out=True))
+        items.append(Item(_card_sprite_for(cfg, r, media), r["start"], r["end"], r["cx"], r["cy"], r["anim"], r["dur"], out=True, tracks=item_tracks(r)))
     return items
 
 
@@ -539,6 +551,9 @@ def t3_prepare_card_layers(cfg, info, tmpdir):
             x1, x0 = (x1 + 1, x0) if x1 < W else (x1, x0 - 1)
         if (y1 - y0) % 2:
             y1, y0 = (y1 + 1, y0) if y1 < H else (y1, y0 - 1)
+        tracks = item_tracks(r)
+        if tracks:  # a keyed transform can move beyond the default animation's cropped region
+            x0, y0, x1, y1 = 0, 0, W, H
         Wp, Hp = x1 - x0, y1 - y0
         lcx, lcy = r["cx"] - x0, r["cy"] - y0
         s, e_true = r["start"], r["end"]
@@ -563,9 +578,10 @@ def t3_prepare_card_layers(cfg, info, tmpdir):
                 raw = _read_exact(rd.stdout, ww * wh * 3)
                 frame = Image.frombytes("RGB", (ww, wh), raw) if len(raw) == ww * wh * 3 else last
                 last = frame
-                it = Item(_card_sprite_for(cfg, r, frame), s, e_true, lcx, lcy, r["anim"], r["dur"], True)
+                it = Item(_card_sprite_for(cfg, r, frame), s, e_true, lcx, lcy, r["anim"], r["dur"], True, tracks=tracks)
                 canvas = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0))
-                draw_item(canvas, it, anim_state(it.anim, it.progress(s + i / fps_f), W, H))
+                t = s + i / fps_f
+                draw_item(canvas, it, state_with_tracks(it, t, anim_state(it.anim, it.progress(t), W, H)))
                 wr.stdin.write(canvas.tobytes())
             wr.stdin.close()
         except (BrokenPipeError, OSError):
@@ -573,7 +589,9 @@ def t3_prepare_card_layers(cfg, info, tmpdir):
         finally:
             rd.kill()
             rd.wait()
-        err = wr.stderr.read().decode("utf-8", "replace")
+            rd.stdout.close()
+        with wr.stderr:
+            err = wr.stderr.read().decode("utf-8", "replace")
         if wr.wait() != 0 or not os.path.isfile(out):
             raise SystemExit("[!] Could not prepare the floating card:\n" + err[-800:])
         layers.append({"path": out, "start": s, "end": e, "area": "canvas", "mode": "fit", "fade": 0.0, "_xy": [x0, y0]})

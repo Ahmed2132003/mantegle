@@ -223,15 +223,8 @@ def _load_job(path):
 def _item_tracks(raw):
     """P42: an item's "keyframes" (a list of tracks or a {prop: track} object) as validated tracks, or None. A broken track is
     reported once and ignored, so one bad item cannot stop a render."""
-    kf = (raw or {}).get("keyframes")
-    if not kf:
-        return None
-    from mt.keyframes import KeyframeError, clean_tracks
-    try:
-        return clean_tracks(kf) or None
-    except KeyframeError as e:
-        _warn("keyframes ignored on one item: %s" % e)
-        return None
+    from mt.keyframes import item_tracks
+    return item_tracks(raw, _warn)
 
 
 def build_items(cfg, duration, edl=None):
@@ -259,7 +252,7 @@ def _build_items(cfg, duration):
         spr = load_image_sprite(L["path"], L.get("width"), W)
         cx, cy = resolve_pos(L["pos"], spr.width, spr.height, W, H)
         items.append(Item(spr, 0.0, duration + 1, cx, cy, L.get("anim", "none"), L.get("anim_dur", 0.6),
-                          out=False, opacity=L.get("opacity", 100) / 100.0))
+                          out=False, opacity=L.get("opacity", 100) / 100.0, tracks=_item_tracks(L)))
 
     for e in cfg.get("elements", []):
         if get_template(cfg)["id"] == 3:                  # T3: style "card" (default) sits inside the real frame
@@ -1468,7 +1461,8 @@ def render_still(cfg, out_png, t=0.5):
     cfg = preflight_cfg(cfg, need_video=False)
     cfg["template_id"] = get_template(cfg)["id"]
     cfg["_t3_still_t"] = t               # Template 3 layout: which layout state to preview
-    cfg["_t2_still"] = True              # video cards are drawn as Items (first frame) in a still
+    cfg["_t2_still"] = True              # video cards are drawn as Items in a still
+    cfg["_item_still_time"] = float(t)
     tl = render_timeline(cfg) if isinstance(cfg.get("timeline"), dict) else None        # P38: a still of the timeline
     _src0 = _timeline_probe_src(tl, cfg) if tl is not None else (cfg.get("video") if cfg.get("video") else None)
     info = probe(_src0) if _src0 and os.path.isfile(str(_src0)) else (_timeline_default_info(cfg, tl) if tl else None)

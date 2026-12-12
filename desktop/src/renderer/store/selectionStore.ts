@@ -3,12 +3,13 @@
 // opens that clip's panels. Kept apart from projectStore because none of this is part of the project file.
 import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
+import type { ItemKind } from '../inspector/inspectorCommands';
 import type { Marker, TrackFlagMap } from '../timeline/trackEdit';
 
 /** What the inspector shows: a clip on the timeline, a text/element of the job, or nothing. */
 export type SelectionTarget =
   | { kind: 'clip'; clipId: string }
-  | { kind: 'item'; itemKind: 'texts' | 'elements'; index: number }
+  | { kind: 'item'; itemKind: ItemKind; index: number }
   | null;
 
 export interface SelectionState {

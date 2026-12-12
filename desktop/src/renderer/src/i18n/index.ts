@@ -54,7 +54,7 @@ const en = {
       reverse: 'The preview does not play the clip backwards.',
       colour: 'The preview canvas draws no grade.',
       lut: 'A LUT is applied by the engine only (lut3d).',
-      keyframes: 'Keyframes are exact in the preview: the same maths the engine draws with.',
+      keyframes: 'The preview applies these keyframes. Video cards use still thumbnails while playing.',
     },
     transitions: {
       side_in: 'In',
@@ -445,7 +445,7 @@ const ar = {
       reverse: 'المعاينة لا تعرض المقطع معكوسًا.',
       colour: 'كانفس المعاينة لا يطبق التدرج اللوني.',
       lut: 'الـLUT يُطبَّق في المحرك فقط (lut3d).',
-      keyframes: 'الكيفريمز مطابقة تمامًا في المعاينة: نفس معادلات المحرك.',
+      keyframes: 'المعاينة تطبّق الكيفريمز. بطاقات الفيديو تعرض صورًا ثابتة أثناء التشغيل.',
     },
     transitions: {
       side_in: 'الداخل',

@@ -207,3 +207,20 @@ describe('the dispatcher', () => {
     expect(() => inspectorCommand({ op: 'nope' } as never)).toThrow(/unknown inspector operation/);
   });
 });
+
+test.each([
+  ['layers', { layers: [{ path: 'logo.png' }] }],
+  ['cards', { cards: [{ l1: 'HUD' }] }],
+  ['t2.cards', { t2: { cards: [{ media: 'card.png' }] } }],
+  ['t3.cards', { t3: { cards: [{ media: 'card.mp4' }] } }],
+  ['t4.cards', { t4: { cards: { on: true, cards: [{ media: 'card.mp4' }] } } }],
+  ['t4.cards', { t4: { cards: { media: 'original' } } }],
+] as const)('writes and undoes tracks at the %s item path', (kind, data) => {
+  const src = { job: structuredClone(data) } as InspectorHost;
+  const original = structuredClone(src);
+  const tracks = { x: { prop: 'x' as const, points: [{ t: 0, v: 120, ease: 'linear' as const }] } };
+  const h = run(createHistory(src), setKeyframes(kind, 0, tracks));
+  expect(h.present).not.toEqual(original);
+  expect(JSON.stringify(h.present)).toContain('"keyframes":[{"prop":"x"');
+  expect(undo(h).present).toEqual(original);
+});

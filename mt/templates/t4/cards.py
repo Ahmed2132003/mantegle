@@ -28,6 +28,7 @@ from mt.anim import ANIMS
 from mt.ask import ask_anim
 from mt.common import IMAGE_EXTS, VIDEO_EXTS, ask, ask_choice, c_existing_file, c_float, c_time, probe, yn
 from mt.draw import Item
+from mt.keyframes import item_tracks
 from mt.templates.t4.cards_art import (ASPECT_MAX, ASPECT_MIN, _aspect, _placeholder, t4_card_mask, t4_card_sprite, t4_load_media,
                                        t4_video_frame)
 from mt.templates.t4.cfg import _hex
@@ -274,9 +275,10 @@ def _mtime(path):
 
 
 def _make_item(spr, st, en, cx, cy, c):
+    tracks = item_tracks(c, t4_warn)
     if c["anim"] in ("auto", "pop"):
-        return TileItem(spr, st, en, cx, cy, "t4_pop", c["anim_dur"], out=True)
-    return Item(spr, st, en, cx, cy, c["anim"], c["anim_dur"], out=True)
+        return TileItem(spr, st, en, cx, cy, "t4_pop", c["anim_dur"], out=True, tracks=tracks)
+    return Item(spr, st, en, cx, cy, c["anim"], c["anim_dur"], out=True, tracks=tracks)
 
 
 def _one_card(cfg, c, idx, duration, W, H, s, fm, placed, plans=None):
@@ -288,6 +290,21 @@ def _one_card(cfg, c, idx, duration, W, H, s, fm, placed, plans=None):
     src = _src(c, cfg)
     live = kind != "image" and bool(src) and os.path.isfile(str(src)) and not cfg.get("_t2_still")     # live = baked into a video layer
     ft = c["seg_start"] if c["seg_start"] is not None else (win[0] if kind == "original" else 0.0)
+    still_t = cfg.get("_item_still_time")
+    if kind != "image" and still_t is not None and win[0] <= still_t < win[1] and src and os.path.isfile(str(src)):
+        try:
+            from mt.common import probe
+            info = probe(src)
+            length = float(info["duration"])
+            if c["seg_end"] is not None:
+                length = min(length, c["seg_end"])
+            delta = still_t - win[0]
+            if kind != "original" and ft == 0 and c["seg_end"] is None and length > 0:
+                ft = delta % length
+            elif length > ft:
+                ft = min(ft + delta, max(ft, length - 1 / float(info["fps"])))
+        except (ValueError, OSError, KeyError, ZeroDivisionError):
+            pass
     spr, msg = _card_sprite(c, s, W, H, cfg, live, ft)
     foot = _foot(spr) if live else spr
     if msg:

@@ -268,3 +268,17 @@ test('canvas_2d_backend_draws_rotated_source_rects_and_fills', () => {
     'restore',
   ]);
 });
+
+test('applies exported keyframes from the original local clock of a split sprite', async () => {
+  const tl = clone();
+  Object.assign(tl.items[0]!, {
+    start: 2, keyframe_start: 0,
+    keyframes: {
+      x: { prop: 'x', points: [{ t: 0, v: 0, ease: 'linear' }, { t: 4, v: 40, ease: 'linear' }] },
+      opacity: { prop: 'opacity', points: [{ t: 0, v: 0.4, ease: 'linear' }] },
+    },
+  });
+  const { params } = await frame(tl, 2.5);
+  expect(params['a.png']?.dest.x).toBe(45);
+  expect(params['a.png']?.alpha).toBeCloseTo(0.2);
+});

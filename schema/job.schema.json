@@ -17,7 +17,15 @@
       "karaoke_gap": {"type": "number", "minimum": 0, "description": "Pause in seconds that closes a group (default 0.6)"}
     }}},
     "background": {"type": ["object", "null"]},
-    "layers": {"type": "array"},
+    "layers": {"$ref": "#/definitions/keyedItems"},
+    "cards": {"$ref": "#/definitions/keyedItems"},
+    "t2": {"properties": {"cards": {"$ref": "#/definitions/keyedItems"}}},
+    "t3": {"properties": {"cards": {"$ref": "#/definitions/keyedItems"}}},
+    "t4": {"properties": {"cards": {"anyOf": [
+      {"$ref": "#/definitions/keyedItems"},
+      {"properties": {"keyframes": {"$ref": "#/definitions/keyframes"}, "cards": {"$ref": "#/definitions/keyedItems"}}, "type": "object"},
+      {"type": "null"}
+    ]}}},
     "texts": {"type": "array", "items": {"type": "object", "properties": {"keyframes": {"$ref": "#/definitions/keyframes"}}}},
     "elements": {"type": "array", "items": {"type": "object", "properties": {"keyframes": {"$ref": "#/definitions/keyframes"}}}},
     "colour": {
@@ -111,6 +119,7 @@
     }
   },
   "definitions": {
+    "keyedItems": {"type": "array", "items": {"type": "object", "properties": {"keyframes": {"$ref": "#/definitions/keyframes"}}}},
     "keyframes": {
       "description": "P42: property tracks. A list of {prop, points:[{t, v, ease}]} or an object {prop: track}. t is ITEM-LOCAL seconds. Rules and the evaluator: mt.keyframes.",
       "oneOf": [
