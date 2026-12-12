@@ -1,0 +1,84 @@
+{
+ "manifest_version": 1,
+ "key": "transitions",
+ "name_en": "Clip transitions",
+ "name_ar": "انتقالات المقاطع",
+ "scope": "timeline.clips[].transitions",
+ "default_duration": 0.5,
+ "max_duration": 10,
+ "notes": "P39: every id except 'none' is an ffmpeg xfade name. A transition joins two TOUCHING clips on one track, and its duration is clamped to both clips. 'out' on a clip joins it to the next clip, 'in' to the previous one.",
+ "items": [
+  {
+   "id": "none",
+   "xfade": "",
+   "label_en": "None (hard cut)",
+   "label_ar": "بدون (قطع مباشر)"
+  },
+  {
+   "id": "fade",
+   "xfade": "fade",
+   "label_en": "Cross fade",
+   "label_ar": "تلاشي متقاطع"
+  },
+  {
+   "id": "fadeblack",
+   "xfade": "fadeblack",
+   "label_en": "Fade through black",
+   "label_ar": "تلاشي عبر الأسود"
+  },
+  {
+   "id": "dissolve",
+   "xfade": "dissolve",
+   "label_en": "Dissolve",
+   "label_ar": "ديزولف"
+  },
+  {
+   "id": "wipeleft",
+   "xfade": "wipeleft",
+   "label_en": "Wipe left",
+   "label_ar": "مسح لليسار"
+  },
+  {
+   "id": "wiperight",
+   "xfade": "wiperight",
+   "label_en": "Wipe right",
+   "label_ar": "مسح لليمين"
+  },
+  {
+   "id": "wipeup",
+   "xfade": "wipeup",
+   "label_en": "Wipe up",
+   "label_ar": "مسح لأعلى"
+  },
+  {
+   "id": "wipedown",
+   "xfade": "wipedown",
+   "label_en": "Wipe down",
+   "label_ar": "مسح لأسفل"
+  },
+  {
+   "id": "slideleft",
+   "xfade": "slideleft",
+   "label_en": "Slide left",
+   "label_ar": "انزلاق لليسار"
+  },
+  {
+   "id": "slideright",
+   "xfade": "slideright",
+   "label_en": "Slide right",
+   "label_ar": "انزلاق لليمين"
+  },
+  {
+   "id": "circleopen",
+   "xfade": "circleopen",
+   "label_en": "Circle open",
+   "label_ar": "دائرة تتوسع"
+  },
+  {
+   "id": "zoomin",
+   "xfade": "zoomin",
+   "label_en": "Zoom in",
+   "label_ar": "تكبير داخل"
+  }
+ ]
+}

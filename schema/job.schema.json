@@ -71,7 +71,15 @@
                     "out": {"type": "number", "exclusiveMinimum": 0},
                     "start": {"type": "number", "minimum": 0},
                     "speed": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
-                    "transitions": {"type": "object"}
+                    "transitions": {
+                      "type": "object",
+                      "description": "P39: the transition joining this clip to its neighbours. 'out' joins it to the next clip on the track, 'in' to the previous one; either side may declare it, and it only applies when the two clips touch. The effective duration is clamped to both clips (mt.timeline.transition_before).",
+                      "additionalProperties": true,
+                      "properties": {
+                        "in": {"$ref": "#/definitions/transition"},
+                        "out": {"$ref": "#/definitions/transition"}
+                      }
+                    }
                   }
                 }
               }
@@ -91,6 +99,18 @@
         "automation": {"type": ["array", "null"], "items": {"type": "object"}},
         "sfx": {"type": ["object", "null"]},
         "output": {"type": ["object", "null"]}
+      }
+    }
+  },
+  "definitions": {
+    "transition": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": true,
+      "properties": {
+        "type": {"type": "string", "enum": ["none", "fade", "fadeblack", "dissolve", "wipeleft", "wiperight",
+                                            "wipeup", "wipedown", "slideleft", "slideright", "circleopen", "zoomin"]},
+        "duration": {"type": "number", "minimum": 0, "maximum": 10}
       }
     }
   }

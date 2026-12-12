@@ -403,49 +403,30 @@ def _clip_len(clip):
 
 def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration):
     """The filter graph of a timeline: (fragment, video_label, audio_label or None).
-    Video: every track is a black frame of the whole duration with its clips overlaid at their start time, so a gap is black by
-    construction, and the tracks are overlaid in list order (later track on top). Audio: every clip that has sound is trimmed,
-    delayed to its start time and mixed, so a gap is silence. Clips are scaled into the video box per cfg["video_box"]["mode"]."""
-    from mt.timeline import clip_end
+    Every track is built as ONE chain of segments - a black/silent gap where the timeline has no clip, a clip where it has one -
+    joined with concat, or with xfade (video) / acrossfade (audio) where a transition joins two touching clips (P39). A chain is
+    padded with black/silence to the full duration, so a gap is black and silent by construction and every track stays aligned.
+    The video chains are overlaid in list order (later track on top; a higher track is transparent outside its clips), the audio
+    chains are mixed with amix (normalize=0, so one clip keeps its level). Clips are scaled into the video box per its mode."""
+    from mt.timeline import composed_layout
     bw, bh = box["w"], box["h"]
     mode = box.get("mode", "fit")
     scale = (f"scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh}" if mode == "fill"
              else f"scale={bw}:{bh}:force_original_aspect_ratio=decrease,"
                   f"pad={bw}:{bh}:(ow-iw)/2:(oh-ih)/2:color=black")
+    D = float(duration)
     frag, vs, auds = [], [], []
-    D = f"{float(duration):.3f}"
     for ti, track in enumerate(tl["tracks"]):
+        lay = composed_layout(track)
         if track["kind"] in ("video", "image"):
-            cur = f"tlb{ti}"
-            if not vs:                       # the bottom video track is the base: its gaps are black
-                frag.append(f"color=c=black:s={bw}x{bh}:r={fps_s}:d={D},format=yuv420p[{cur}]")
-            else:                            # a higher track is transparent outside its clips, so the tracks below show through
-                frag.append(f"color=c=black@0.0:s={bw}x{bh}:r={fps_s}:d={D},format=yuva420p[{cur}]")
-            for ci, clip in enumerate(track["clips"]):
-                i = idx[clip["src"]]
-                seg = f"tls{ti}_{ci}"
-                if track["kind"] == "image":
-                    chain = f"fps={fps_s},{scale},setsar=1,format=yuv420p"
-                else:
-                    chain = (f"trim=start={float(clip['in']):.6f}:end={float(clip['out']):.6f},setpts=PTS-STARTPTS,"
-                             f"fps={fps_s},{scale},setsar=1,format=yuv420p")
-                frag.append(f"[{i}:v]{chain},setpts=PTS+{float(clip['start']):.6f}/TB[{seg}]")
-                nxt = f"tlo{ti}_{ci}"
-                frag.append(f"[{cur}][{seg}]overlay=0:0:eof_action=pass:"
-                            f"enable='between(t,{float(clip['start']):.6f},{clip_end(clip):.6f})'[{nxt}]")
-                cur = nxt
-            vs.append(cur)
-        for ci, clip in enumerate(track["clips"]):
-            if clip["src"] not in audio_srcs:
-                continue
-            i = idx[clip["src"]]
-            seg = f"tla{ti}_{ci}"
-            ms = int(round(float(clip["start"]) * 1000))
-            frag.append(f"[{i}:a]atrim=start={float(clip['in']):.6f}:end={float(clip['out']):.6f},asetpts=PTS-STARTPTS,"
-                        f"aformat=sample_rates=48000:channel_layouts=stereo,adelay=delays={ms}:all=1[{seg}]")
-            auds.append(seg)
+            opaque = not vs                    # the first video track is the base: its gaps are black, the rest are transparent
+            frag.append(_chain_video(ti, track, lay, idx, fps_s, scale, opaque, D, bw, bh))
+            vs.append(f"tlc{ti}")
+        if any(c["clip"]["src"] in audio_srcs for c in lay["clips"]):
+            frag.append(_chain_audio(ti, track, lay, idx, audio_srcs, D))
+            auds.append(f"tla{ti}")
     if not vs:
-        frag.append(f"color=c=black:s={bw}x{bh}:r={fps_s}:d={D},format=yuv420p[tlv]")
+        frag.append(f"color=c=black:s={bw}x{bh}:r={fps_s}:d={D:.3f},format=yuv420p[tlv]")
         vlab = "tlv"
     else:
         cur = vs[0]
@@ -457,22 +438,117 @@ def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration):
     if not auds:
         return ";".join(frag), vlab, None
     if len(auds) == 1:
-        frag.append(f"[{auds[0]}]apad=whole_dur={D},atrim=0:{D}[tla]")
+        frag.append(f"[{auds[0]}]apad=whole_dur={D:.3f},atrim=0:{D:.3f}[tla]")
     else:
         frag.append("".join(f"[{a}]" for a in auds)
                     + f"amix=inputs={len(auds)}:duration=longest:dropout_transition=0:normalize=0,"
-                      f"apad=whole_dur={D},atrim=0:{D}[tla]")
+                      f"apad=whole_dur={D:.3f},atrim=0:{D:.3f}[tla]")
     return ";".join(frag), vlab, "tla"
 
 
+def _chain_video(ti, track, lay, idx, fps_s, scale, opaque, duration, bw, bh):
+    """One video/image track as a single chain (P39). Returns the filter fragment; its output label is "tlc<ti>"."""
+    fmt = "yuv420p" if opaque else "yuva420p"
+    fill = "black" if opaque else "black@0.0"
+    parts, cur, pos, n = [], None, 0.0, 0
+
+    def gap(length):
+        nonlocal cur, n
+        if length <= 1e-6:
+            return
+        lab = f"g{ti}_{n}"
+        parts.append(f"color=c={fill}:s={bw}x{bh}:r={fps_s}:d={length:.6f},format={fmt}[{lab}]")
+        n += 1
+        if cur is None:
+            cur = lab
+        else:
+            out = f"gc{ti}_{n}"
+            parts.append(f"[{cur}][{lab}]concat=n=2:v=1:a=0[{out}]")
+            cur = out
+
+    for i, item in enumerate(lay["clips"]):
+        clip, start, length, tr = item["clip"], float(item["start"]), float(item["length"]), item["transition"]
+        gap(max(0.0, start - pos))
+        pos = max(pos, start)
+        seg = f"s{ti}_{i}"
+        chain = (f"fps={fps_s},{scale},setsar=1,format={fmt}" if track["kind"] == "image" else
+                 f"trim=start={float(clip['in']):.6f}:end={float(clip['out']):.6f},setpts=PTS-STARTPTS,"
+                 f"fps={fps_s},{scale},setsar=1,format={fmt}")
+        parts.append(f"[{idx[clip['src']]}:v]{chain}[{seg}]")
+        if cur is None:
+            cur = seg
+        elif tr is not None:
+            out = f"x{ti}_{i}"
+            parts.append(f"[{cur}][{seg}]xfade=transition={tr['type']}:duration={tr['duration']:.6f}:"
+                         f"offset={max(0.0, pos - tr['duration']):.6f}[{out}]")
+            cur = out
+        else:
+            out = f"c{ti}_{i}"
+            parts.append(f"[{cur}][{seg}]concat=n=2:v=1:a=0[{out}]")
+            cur = out
+        pos += length - (tr["duration"] if tr is not None else 0.0)
+    gap(max(0.0, duration - pos))
+    parts.append(f"[{cur}]null[tlc{ti}]")
+    return ";".join(parts)
+
+
+def _chain_audio(ti, track, lay, idx, audio_srcs, duration):
+    """One track's audio as a single chain (P39): clips trimmed to [in, out), gaps and silent clips as anullsrc, joined with
+    concat or acrossfade. Returns the fragment; its output label is "tla<ti>"."""
+    parts, cur, pos, n = [], None, 0.0, 0
+
+    def silence(length):
+        nonlocal cur, n
+        if length <= 1e-6:
+            return
+        lab = f"ag{ti}_{n}"
+        parts.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{length:.6f}[{lab}]")
+        n += 1
+        if cur is None:
+            cur = lab
+        else:
+            out = f"agc{ti}_{n}"
+            parts.append(f"[{cur}][{lab}]concat=n=2:v=0:a=1[{out}]")
+            cur = out
+
+    for i, item in enumerate(lay["clips"]):
+        clip, start, length, tr = item["clip"], float(item["start"]), float(item["length"]), item["transition"]
+        silence(max(0.0, start - pos))
+        pos = max(pos, start)
+        seg = f"as{ti}_{i}"
+        if clip["src"] in audio_srcs:
+            parts.append(f"[{idx[clip['src']]}:a]atrim=start={float(clip['in']):.6f}:end={float(clip['out']):.6f},"
+                         f"asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[{seg}]")
+        else:
+            parts.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{length:.6f}[{seg}]")
+        if cur is None:
+            cur = seg
+        elif tr is not None:
+            out = f"ax{ti}_{i}"
+            parts.append(f"[{cur}][{seg}]acrossfade=d={tr['duration']:.6f}:c1=tri:c2=tri[{out}]")
+            cur = out
+        else:
+            out = f"ac{ti}_{i}"
+            parts.append(f"[{cur}][{seg}]concat=n=2:v=0:a=1[{out}]")
+            cur = out
+        pos += length - (tr["duration"] if tr is not None else 0.0)
+    silence(max(0.0, duration - pos))
+    parts.append(f"[{cur}]anull[tla{ti}]")
+    return ";".join(parts)
+
+
 def timeline_frame(tl, t, size=None):
-    """The RGB frame a timeline shows at timeline second t: the topmost video/image clip playing then, or black (a gap).
-    Used by render_still so a still matches what the render draws at that instant."""
-    from mt.timeline import clip_at
+    """The RGB frame a timeline shows at composed second t: the topmost video/image clip playing then, or black (a gap).
+    Used by render_still so a still matches what the render draws at that instant (P39: composed positions, so a transition
+    shows the incoming clip)."""
+    from mt.timeline import composed_layout
     for track in reversed(tl["tracks"]):
         if track["kind"] not in ("video", "image"):
             continue
-        clip = clip_at(tl, track["id"], t)
+        clip = None
+        for item in composed_layout(track)["clips"]:
+            if item["start"] - 1e-9 <= t < item["start"] + item["length"] - 1e-9:
+                clip = item["clip"]
         if clip is None:
             continue
         if track["kind"] == "image":
@@ -987,8 +1063,8 @@ def _render(cfg):
     if tl is not None:                           # now that the source length is known, a timeline that IS the legacy clip is skipped
         tl = render_timeline(cfg, info["duration"])
     if tl is not None:
-        from mt.timeline import duration as _tl_duration
-        duration = _tl_duration(tl)
+        from mt.timeline import composed_duration as _tl_duration
+        duration = _tl_duration(tl)              # P39: transitions overlap clips, so the composed length is the output length
         edl = None
     else:
         edl = render_edl(cfg, info)              # P28A: the cut sets the output length
@@ -1189,7 +1265,7 @@ def render_still(cfg, out_png, t=0.5):
         box = cfg["video_box"]
         bw, bh = box["w"], box["h"]
         if tl is not None:
-            from mt.timeline import duration as _tl_duration
+            from mt.timeline import composed_duration as _tl_duration
             frame = timeline_frame(tl, min(float(t), max(0.0, _tl_duration(tl) - 1e-6)))
             frame = frame or Image.new("RGB", (max(2, bw), max(2, bh)), (0, 0, 0))       # a gap is black
         else:
@@ -1218,7 +1294,7 @@ def render_still(cfg, out_png, t=0.5):
             img.alpha_composite(sp, (int(ph["cx0"] + (ph["cx1"] - ph["cx0"]) * frac - sp.width / 2.0), ph["y"]))
         _idur = info["duration"] if info else 5.0
         if tl is not None:
-            from mt.timeline import duration as _tl_duration
+            from mt.timeline import composed_duration as _tl_duration
             _idur = _tl_duration(tl)
         items = build_items(cfg, _idur, edl)      # P28B: items in output time
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))

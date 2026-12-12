@@ -36,9 +36,11 @@ OPERATIONS are pure: each returns a NEW timeline and raises TimelineError(code, 
   duration(timeline)                           the longest track, in timeline seconds
   clip_at(timeline, track_id, t)               the clip playing at timeline time t, or None
   edl_from_timeline(timeline, track_id)        {"segments": [{src_in, src_out, speed}]} for that track
+  transition_before(track, i)                  the transition joining clips i-1 and i, or None (they must touch)
+  composed_layout(track) / composed_duration(timeline)   where clips land once transitions overlap them
   upgrade_cfg(cfg, duration)                   the migration: cfg with cfg["timeline"] filled from the legacy video
 
-Public: MODEL_VERSION, MAX_TRACKS, MIN_CLIP, MAX_SPEED, TRACK_KINDS, TimelineError, normalise, is_legacy, from_cfg, to_cfg,
+Public: MODEL_VERSION, MAX_TRACKS, TRANSITIONS, MIN_CLIP, MAX_SPEED, TRACK_KINDS, TimelineError, normalise, is_legacy, from_cfg, to_cfg,
 upgrade_cfg,
 empty_timeline, duration, clip_at, edl_from_timeline, place, trim, split, move, ripple, resolve_overlaps, find_clip.
 """
@@ -50,6 +52,8 @@ MAX_TRACKS = 8           # P38: the render refuses more tracks than this (ffmpeg
 MIN_CLIP = 0.04          # source seconds; a shorter clip is an error, not something to repair
 MAX_SPEED = 100.0
 TRACK_KINDS = ("video", "audio", "image")
+TRANSITIONS = ("none", "fade", "fadeblack", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
+               "slideleft", "slideright", "circleopen", "zoomin")      # P39: the ffmpeg xfade names, "none" = a hard cut
 EPS = 1e-6
 
 
@@ -81,6 +85,48 @@ def clip_end(clip):
     return float(clip["start"]) + clip_length(clip)
 
 
+def transition_before(track, index):
+    """P39: the transition joining clip `index-1` and clip `index` of a track, or None. It comes from the earlier clip's
+    transitions.out, else the later clip's transitions.in, and only applies when the two clips TOUCH (a gap is a gap). The
+    duration is clamped to both clips, so a short clip cannot ask for a transition longer than itself."""
+    clips = track.get("clips", [])
+    if index <= 0 or index >= len(clips):
+        return None
+    a, b = clips[index - 1], clips[index]
+    if abs(float(b["start"]) - clip_end(a)) > 1e-6:
+        return None
+    spec = (a.get("transitions") or {}).get("out") or (b.get("transitions") or {}).get("in")
+    if not spec or spec.get("type", "none") == "none":
+        return None
+    d = min(float(spec.get("duration", 0.0)), clip_length(a), clip_length(b))
+    if d <= EPS:
+        return None
+    return {"type": spec["type"], "duration": d}
+
+
+def composed_layout(track):
+    """P39: where a track's clips actually land once its transitions overlap them. A transition of d seconds shortens the
+    track by d at that junction and moves everything after it earlier by d, so the composed times differ from the placed ones.
+    -> {"clips": [{clip, start, length, transition}], "duration": float}"""
+    clips = track.get("clips", [])
+    out, pos, shift = [], 0.0, 0.0
+    for i, clip in enumerate(clips):
+        tr = transition_before(track, i)
+        start = float(clip["start"]) - shift
+        length = clip_length(clip)
+        if tr is not None:
+            start -= tr["duration"]                 # the transition starts on the tail of the previous clip
+            shift += tr["duration"]
+        out.append({"clip": clip, "start": max(0.0, start), "length": length, "transition": tr})
+        pos = start + length
+    return {"clips": out, "duration": max(0.0, pos)}
+
+
+def composed_duration(timeline):
+    """P39: the length the render produces for a timeline (transitions overlap clips, so it is shorter than the placed end)."""
+    return max([composed_layout(t)["duration"] for t in timeline.get("tracks", [])] or [0.0])
+
+
 def empty_timeline():
     return {"version": MODEL_VERSION, "tracks": []}
 
@@ -107,7 +153,26 @@ def _clean_clip(raw, track_id, seen_ids):
     start = _num(raw.get("start", 0.0), "clip %r start" % cid, 0.0)
     out = {"id": cid, "src": src, "in": a, "out": b, "start": start, "speed": speed}
     if raw.get("transitions") is not None:
-        out["transitions"] = copy.deepcopy(raw["transitions"])
+        out["transitions"] = _clean_transitions(raw["transitions"], cid)
+    return out
+
+
+def _clean_transitions(raw, cid):
+    """P39: {"in": {...}?, "out": {...}?} where each side is {"type": TRANSITIONS, "duration": seconds >= 0}."""
+    if not isinstance(raw, dict):
+        raise TimelineError("BAD_TRANSITION", "clip %r transitions must be an object" % cid)
+    out = {}
+    for side in ("in", "out"):
+        t = raw.get(side)
+        if t is None:
+            continue
+        if not isinstance(t, dict):
+            raise TimelineError("BAD_TRANSITION", "clip %r transitions.%s must be an object" % (cid, side))
+        kind = t.get("type", "none")
+        if kind not in TRANSITIONS:
+            raise TimelineError("BAD_TRANSITION", "clip %r transitions.%s has an unknown type %r" % (cid, side, kind))
+        dur = _num(t.get("duration", 0.0), "clip %r transitions.%s duration" % (cid, side), 0.0)
+        out[side] = {"type": kind, "duration": dur}
     return out
 
 

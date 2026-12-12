@@ -119,8 +119,8 @@ def run_p38(rec):
             fc = cmd[cmd.index("-filter_complex") + 1]
             ins = [cmd[i + 1] for i, x in enumerate(cmd) if x == "-i"]
             maps = [cmd[i + 1] for i, x in enumerate(cmd) if x == "-map"]
-            want = ["trim=start=0.000000:end=4.000000", "setpts=PTS+0.000000/TB", "setpts=PTS+5.000000/TB",
-                    "adelay=delays=0:all=1", "adelay=delays=5000:all=1", "amix=inputs=2", "[tla]", "[tlv]"]
+            want = ["trim=start=0.000000:end=4.000000", "color=c=black", "anullsrc", "concat=n=2",
+                    "[tla]", "[tlv]", "apad=whole_dur=9.000"]
             missing = [w for w in want if w not in fc]
             ok = (not missing and a in ins and b in ins and "[tla]" in maps and "[tlv]" in fc
                   and "color=c=black" in fc and "apad=whole_dur=9.000" in fc)

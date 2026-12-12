@@ -21,6 +21,7 @@ FIELD_TYPES = ("text", "number", "color", "enum", "bool", "media", "font", "time
 SCOPES = ("template", "job")
 MANIFEST_DIR = Path(__file__).resolve().parents[2] / "manifests"
 MANIFEST_FILES = {1: "t1.json", 2: "t2.json", 3: "t3.json", 5: "t4.json"}   # template_id -> manifest file (Template 4 is template id 5)
+TRANSITIONS_FILE = "transitions.json"          # P39: shared catalogue, not tied to a template id
 _PATH = re.compile(r"^[A-Za-z_]\w*(\[\])?(\.[A-Za-z_]\w*(\[\])?)*$")
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$")
 _TOP_KEYS = ("manifest_version", "template_id", "key", "name_ar", "name_en", "groups")
@@ -284,3 +285,42 @@ def derive_saved_manifest(tpl):
                        "fields": [fld(ns, "text", "إعدادات القالب (JSON)", "Template settings (JSON)", None, advanced="raw-json")]})
     return {"manifest_version": MANIFEST_VERSION, "template_id": tid, "key": "saved", "name_ar": "قالب محفوظ",
             "name_en": "Saved template", "groups": groups}
+
+
+def load_transitions():
+    """P39: the shared transition catalogue (manifests/transitions.json) -> {"items": [...], "default_duration": float, ...}.
+    Raises ManifestError (MANIFEST_MISSING | MANIFEST_UNREADABLE | MANIFEST_INVALID) when the file is missing or does not agree
+    with mt.timeline.TRANSITIONS, so the data and the code cannot drift apart silently."""
+    from mt.timeline import TRANSITIONS
+    path = MANIFEST_DIR / TRANSITIONS_FILE
+    if not path.is_file():
+        raise ManifestError("MANIFEST_MISSING", "manifest file not found: %s" % path.name, {"path": str(path)})
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise ManifestError("MANIFEST_UNREADABLE", "cannot read %s: %s: %s" % (path.name, type(e).__name__, e),
+                            {"path": str(path)}) from None
+    errs = []
+    if not isinstance(data, dict):
+        errs.append("the catalogue must be a JSON object")
+    else:
+        if data.get("manifest_version") != MANIFEST_VERSION:
+            errs.append("manifest_version must be %d" % MANIFEST_VERSION)
+        if data.get("key") != "transitions":
+            errs.append("key must be 'transitions'")
+        items = data.get("items")
+        if not isinstance(items, list) or not items:
+            errs.append("items must be a non-empty list")
+        else:
+            ids = [i.get("id") for i in items if isinstance(i, dict)]
+            if sorted(ids) != sorted(TRANSITIONS):
+                errs.append("items must list exactly the transition ids in mt.timeline.TRANSITIONS (%d listed, %d known)"
+                            % (len(ids), len(TRANSITIONS)))
+            for i in items:
+                if not isinstance(i, dict) or not i.get("label_en") or not i.get("label_ar"):
+                    errs.append("every item needs an id, label_en and label_ar")
+                    break
+    if errs:
+        raise ManifestError("MANIFEST_INVALID", "%s is not a valid transition catalogue: %s" % (path.name, "; ".join(errs)),
+                            {"path": str(path), "errors": errs})
+    return data

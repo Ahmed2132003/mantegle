@@ -4574,6 +4574,12 @@ def _check_p27_edl(rec, quiet, feed, A, tmp):
     from mt.engine.edl_selftest import run_p27
     run_p27(rec)
 
+@selftest_check("P39: clip transitions (xfade/acrossfade, composed offsets, clamping, catalogue + schema, fade and wipe renders)")
+def _check_p39_transitions(rec, quiet, feed, A, tmp):
+    from mt.engine.transitions_selftest import run_p39
+    run_p39(rec)
+
+
 @selftest_check("P38: multi-clip render graph (timeline composition, gaps, upper tracks, still/preview, legacy command identical)")
 def _check_p38_timeline_render(rec, quiet, feed, A, tmp):
     from mt.engine.timeline_render_selftest import run_p38
