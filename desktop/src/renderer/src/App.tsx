@@ -56,8 +56,8 @@ export function App() {
   const [audioOn] = useState(isAudioPanelEnabled);
   const [aiToolsOn] = useState(isAiToolsEnabled);
   const [brollOn] = useState(isBrollPanelEnabled);
-  // Set only when the timeline is enabled; the live preview then shares this clock with it.
-  const [clock] = useState(() => (isTimelineEnabled() ? createPlaybackClock() : undefined));
+  const [legacyTimeline] = useState(isTimelineEnabled);
+  const [clock] = useState(createPlaybackClock);
   // A project with a multi-track timeline (P37+) gets the new editor; the P30 item timeline keeps projects that have none.
   const hasTimeline = useProjectStore((s) => timelineOf(selectProject(s)?.job ?? null) !== null);
 
@@ -126,10 +126,10 @@ export function App() {
           label={t('splitter.timeline')}
           onChange={set('timeline')}
         />
-        {!hasTimeline && clock ? (
+        {!hasTimeline && legacyTimeline ? (
           <Timeline clock={clock} style={{ height: timeline }} />
         ) : (
-          <TimelinePanelV2 style={{ height: timeline }} />
+          <TimelinePanelV2 style={{ height: timeline }} clock={livePreview ? clock : undefined} />
         )}
         {captionsOn && (
           <CaptionsPanel
@@ -142,12 +142,12 @@ export function App() {
         {audioOn && <AudioPanel style={{ maxHeight: 260, overflow: 'auto' }} />}
         {aiToolsOn && <AiToolsPanel style={{ maxHeight: 240, overflow: 'auto' }} />}
         {brollOn && (
-          <BrollPanel style={{ maxHeight: 300, overflow: 'auto' }} onJump={clock ? (s) => clock.seek(s) : undefined} />
+          <BrollPanel style={{ maxHeight: 300, overflow: 'auto' }} onJump={livePreview ? (s) => clock.seek(s) : undefined} />
         )}
         {transcriptOn && (
           <TranscriptPanel
             style={{ height: 320 }}
-            onJump={clock ? (source) => clock.seek(source) : undefined}
+            onJump={livePreview ? (source) => clock.seek(source) : undefined}
           />
         )}
       </div>

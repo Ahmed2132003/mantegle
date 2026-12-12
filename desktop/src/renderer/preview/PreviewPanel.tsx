@@ -71,6 +71,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
   const stored = useProjectStore(selectProject);
   const storedFolder = useProjectStore((s) => s.folder);
   const job = props.project ? props.project.job : (stored?.job ?? null);
+  const multiTrack = Array.isArray((job?.timeline as { tracks?: unknown[] } | undefined)?.tracks);
   const folder = props.project ? props.project.folder : storedFolder;
   const media = (props.project ? props.project.media : stored?.media) ?? NO_MEDIA;
   const videoSource = job ? resolveVideoSource(job['video'], folder, media) : null;
@@ -254,7 +255,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
 
   // Presets the TS port lacks need an engine still (P17); requested once the playhead rests.
   useEffect(() => {
-    if (!needsStill || !scene || snap.playing || snap.seeking) return;
+    if ((!needsStill && !multiTrack) || !scene || snap.playing || snap.seeking) return;
     const id = setTimeout(() => {
       const current = requester.state();
       if (current.status !== 'idle' && Math.abs(current.t - clock.time()) <= 1 / snap.fps) return;
@@ -263,6 +264,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
     return () => clearTimeout(id);
   }, [
     needsStill,
+    multiTrack,
     scene,
     snap.playing,
     snap.seeking,
@@ -362,7 +364,10 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
         {preparing && <span>{t('preview.proxy', 'Preparing proxy video…')} </span>}
         {still.status === 'loading' && <span>{t('preview.rendering', 'Rendering frame…')} </span>}
         {still.status === 'ready' && (
-          <span>{t('preview.stillNote', 'Engine frame (video shows its first frame)')} </span>
+          <span>{t('preview.stillNote', 'Engine frame')} </span>
+        )}
+        {multiTrack && snap.playing && (
+          <span>{t('preview.timelineProxy', 'Playing source proxy. Pause for a timeline frame.')} </span>
         )}
         {needsStill && snap.playing && (
           <span>{t('preview.unsupported', 'Some animations show only when paused')} </span>

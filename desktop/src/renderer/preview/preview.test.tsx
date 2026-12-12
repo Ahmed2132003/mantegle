@@ -41,7 +41,7 @@ const drawImage = vi.fn<(...args: unknown[]) => void>();
 const drew = (path: string) =>
   drawImage.mock.calls.some((c) => (c[0] as { path?: string }).path === path);
 
-function mount(data = timeline(), clock = createPlaybackClock()) {
+function mount(data = timeline(), clock = createPlaybackClock(), input = project) {
   const invoke = vi.fn<(method: string, params?: unknown) => Promise<unknown>>(async (method) => {
     const results: Record<string, unknown> = {
       export_timeline: data,
@@ -54,7 +54,7 @@ function mount(data = timeline(), clock = createPlaybackClock()) {
   const rpc = { invoke } as unknown as PreviewRpc;
   const view = render(
     <PreviewPanel
-      project={project}
+      project={input}
       rpc={() => rpc}
       clock={clock}
       loadTexture={async (path) => ({ path }) as unknown as CanvasImageSource}
@@ -210,4 +210,18 @@ describe('preview support', () => {
     expect(seen).toEqual([null, 'toggle', null]);
     expect(toFileUrl('C:\\a b\\x.mp4')).toBe('file:///C:/a%20b/x.mp4');
   });
+});
+
+
+it('requests the paused multitrack frame at the shared clock position', async () => {
+  const clock = createPlaybackClock();
+  const input = { ...project, job: { ...project.job, timeline: { tracks: [] } } };
+  const view = mount(timeline(), clock, input);
+  await loaded();
+  const video = ready();
+  act(() => {
+    clock.seek(2.3);
+    video.dispatchEvent(new Event('seeked'));
+  });
+  await waitFor(() => expect(view.invoke).toHaveBeenCalledWith('render_still', expect.objectContaining({ t: 2.3 })));
 });

@@ -1,7 +1,7 @@
 // The app's timeline panel (P44B): the multi-track timeline (P43B) wired to the project store and the editor selection.
 // Everything the component needs comes from the stores, so a click on a clip is what the inspector shows; the panel is also
 // the place the playhead, the markers and the per-lane mute/lock live while the app is open.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
@@ -9,6 +9,8 @@ import type { Timeline as TimelineModel } from '../../engine-ts/timeline';
 import { projectStore, selectProject, selectionStore, useProjectStore } from '../store';
 import { setTrackMuted } from '../store/timelineCommands';
 import type { TimelineCommand } from '../store/timelineCommands';
+import type { PlaybackClock } from '../preview/playbackClock';
+import { playheadMapping } from './playheadMapping';
 import { TimelineV2 } from './TimelineV2';
 import { addMarker } from './trackEdit';
 import type { Marker, TrackFlagMap } from './trackEdit';
@@ -25,14 +27,17 @@ export function timelineOf(job: Record<string, unknown> | null): TimelineModel |
 
 export interface TimelinePanelV2Props {
   style?: CSSProperties;
+  clock?: PlaybackClock;
   /** Overrides for tests; the app uses the stores. */
   width?: number;
 }
 
-export function TimelinePanelV2({ style, width: fixedWidth }: TimelinePanelV2Props) {
+export function TimelinePanelV2({ style, width: fixedWidth, clock }: TimelinePanelV2Props) {
   const { t } = useTranslation();
   const project = useProjectStore(selectProject);
   const timeline = timelineOf(project?.job ?? null);
+  const times = useMemo(() => playheadMapping(timeline), [timeline]);
+  const requested = useRef<{ preview: number } | null>(null);
   const selected = useStore(selectionStore, (s) => s.selected);
   const playhead = useStore(selectionStore, (s) => s.playhead);
   const markers = useStore(selectionStore, (s) => s.markers);
@@ -57,6 +62,31 @@ export function TimelinePanelV2({ style, width: fixedWidth }: TimelinePanelV2Pro
     ro.observe(el);
     return () => ro.disconnect();
   }, [fixedWidth]);
+
+  useEffect(() => {
+    if (!clock) return;
+    const follow = (time: number) => {
+      // Preserve a precise ruler click inside a transition's outgoing tail. A later preview seek or playback
+      // chooses the incoming clip in the overlap. Do not feed these notifications back into seek().
+      if (requested.current) {
+        if (Math.abs(time - requested.current.preview) <= 1e-3) return;
+        requested.current = null;
+      }
+      selectionStore.getState().setPlayhead(times.toRuler(time));
+    };
+    follow(clock.time());
+    return clock.store.subscribe((next, previous) => {
+      if (next.time !== previous.time) follow(next.time);
+    });
+  }, [clock, times]);
+
+  const seek = (placed: number) => {
+    selectionStore.getState().setPlayhead(placed);
+    if (!clock) return;
+    const preview = times.toPreview(placed);
+    requested.current = { preview };
+    clock.seek(preview);
+  };
 
   const onCommand = (cmd: TimelineCommand): void => {
     projectStore.getState().edit(cmd.recipe, { label: cmd.label, mergeKey: cmd.mergeKey });
@@ -96,7 +126,7 @@ export function TimelinePanelV2({ style, width: fixedWidth }: TimelinePanelV2Pro
               flags={flags}
               selection={selected}
               onSelection={(ids) => selectionStore.getState().select(ids)}
-              onSeek={(t) => selectionStore.getState().setPlayhead(t)}
+              onSeek={seek}
               onFlags={(next) => {
                 for (const track of timeline.tracks) {
                   if (next[track.id]?.muted !== flags[track.id].muted) {

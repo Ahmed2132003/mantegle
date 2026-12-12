@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // The app's timeline panel (P44B): the multi-track timeline is mounted, a click on a clip becomes the inspector's selection,
 // the ruler moves the playhead, the marker button adds a marker at it, and a project without a timeline says so.
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '../src/i18n';
 import { TimelinePanelV2 } from './TimelinePanelV2';
+import { createPlaybackClock } from '../preview/playbackClock';
 import { createHistory } from '../store/commandStack';
 import { projectStore, selectionStore } from '../store';
 import type { ProjectData } from '../../shared/ipc';
@@ -133,4 +134,39 @@ test('mute is written to the job and undo restores the button and track', () => 
   } finally {
     projectStore.getState().dispose();
   }
+});
+
+test('the ruler seeks the preview clock, and preview time updates the ruler without seeking back', () => {
+  load(timeline());
+  const clock = createPlaybackClock();
+  const actualSeek = clock.seek;
+  clock.seek = vi.fn(actualSeek);
+  render(<TimelinePanelV2 width={800} clock={clock} />);
+  const ruler = screen.getByTestId('timeline-v2-ruler');
+  rect(ruler, 800, 20);
+  pointerDown(ruler, 240, 10);
+  expect(clock.time()).toBeCloseTo(3);
+  expect(screen.getByTestId('timeline-panel-playhead').textContent).toBe('3.00s');
+  act(() => clock.store.setState({ time: 4.25 }));
+  expect(screen.getByTestId('timeline-panel-playhead').textContent).toBe('4.25s');
+  expect(clock.seek).toHaveBeenCalledTimes(1);
+});
+
+test('the ruler maps across transitions while retaining an explicit outgoing-tail click', () => {
+  const tl = timeline();
+  tl.tracks[0].clips[0].transitions = { out: { type: 'fade', duration: 1 } };
+  tl.tracks[0].clips[1].start = 4;
+  load(tl);
+  const clock = createPlaybackClock();
+  render(<TimelinePanelV2 width={800} clock={clock} />);
+  const ruler = screen.getByTestId('timeline-v2-ruler');
+  rect(ruler, 800, 20);
+  pointerDown(ruler, 350, 10);
+  expect(clock.time()).toBeCloseTo(3.5);
+  expect(screen.getByTestId('timeline-panel-playhead').textContent).toBe('3.50s');
+  act(() => clock.seek(4));
+  expect(screen.getByTestId('timeline-panel-playhead').textContent).toBe('5.00s');
+  pointerDown(ruler, 450, 10);
+  expect(clock.time()).toBeCloseTo(3.5);
+  expect(screen.getByTestId('timeline-panel-playhead').textContent).toBe('4.50s');
 });
