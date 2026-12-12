@@ -46,6 +46,8 @@ CASES = [
      "ops": [{"op": "place", "args": {"trackId": "v1", "clip": clip("e", start=1.0)}}]},
     {"name": "place_into_new_track", "timeline": BASE,
      "ops": [{"op": "place", "args": {"trackId": "v2", "clip": clip("e", start=5.0)}}]},
+    {"name": "muted_track_survives_edit", "timeline": tl(dict(track("v1", "video", clip("a")), muted=True)),
+     "ops": [{"op": "move", "args": {"clipId": "a", "start": 1.0}}]},
     # --- trim
     {"name": "trim_in_moves_the_start", "timeline": BASE,
      "ops": [{"op": "trim", "args": {"clipId": "a", "side": "in", "delta": 0.5}}]},

@@ -124,3 +124,14 @@ export function timelineCommand(spec: OpSpec): TimelineCommand {
       throw new TL.TimelineError('BAD_OP', `unknown timeline operation '${String(spec.op)}'`);
   }
 }
+
+/** Persist audio-only lane mute in the job. Lock and selection remain editor state. */
+export const setTrackMuted = (trackId: string, muted: boolean): TimelineCommand => ({
+  label: muted ? `Mute ${trackId}` : `Unmute ${trackId}`,
+  recipe: (d) => applyTo(d, (tl) => {
+    const track = TL.findTrack(tl, trackId);
+    if (muted) track.muted = true;
+    else delete track.muted;
+    return tl;
+  }),
+});

@@ -63,6 +63,7 @@
             "properties": {
               "id": {"type": "string", "minLength": 1},
               "kind": {"type": "string", "enum": ["video", "audio", "image"]},
+              "muted": {"type": "boolean", "description": "Silence this timeline track without hiding its picture or changing its length."},
               "clips": {
                 "type": "array",
                 "items": {

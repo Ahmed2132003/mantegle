@@ -117,3 +117,20 @@ describe('the timeline panel', () => {
     expect(screen.getByTestId('timeline-panel').textContent).toContain('1 tracks');
   });
 });
+
+test('mute is written to the job and undo restores the button and track', () => {
+  load(timeline());
+  try {
+    render(<TimelinePanelV2 width={800} />);
+    const mute = screen.getByTestId('timeline-v2-mute-v1');
+    fireEvent.click(mute);
+    const current = () => (projectStore.getState().history?.present.job.timeline as Timeline).tracks[0];
+    expect(current().muted).toBe(true);
+    expect(mute.getAttribute('aria-pressed')).toBe('true');
+    act(() => projectStore.getState().undo());
+    expect(current().muted).toBeUndefined();
+    expect(mute.getAttribute('aria-pressed')).toBe('false');
+  } finally {
+    projectStore.getState().dispose();
+  }
+});

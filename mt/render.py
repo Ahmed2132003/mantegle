@@ -414,6 +414,8 @@ def _is_legacy_timeline(tl, cfg, duration=None):
         return False
     if len(tl["tracks"]) != 1 or tl["tracks"][0]["kind"] != "video" or len(tl["tracks"][0]["clips"]) != 1:
         return False
+    if tl["tracks"][0].get("muted"):
+        return False
     c = tl["tracks"][0]["clips"][0]
     if (abs(float(c["start"])) > 1e-9 or abs(float(c["in"])) > 1e-9 or abs(float(c.get("speed", 1.0)) - 1.0) > 1e-9
             or c.get("ramp") or c.get("freeze") or c.get("reverse") or c.get("transitions")
@@ -501,7 +503,7 @@ def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration):
             opaque = not vs                    # the first video track is the base: its gaps are black, the rest are transparent
             frag.append(_chain_video(ti, track, lay, idx, fps_s, scale, opaque, D, bw, bh))
             vs.append(f"tlc{ti}")
-        if any(c["clip"]["src"] in audio_srcs for c in lay["clips"]):
+        if not track.get("muted") and any(c["clip"]["src"] in audio_srcs for c in lay["clips"]):
             frag.append(_chain_audio(ti, track, lay, idx, audio_srcs, D))
             auds.append(f"tla{ti}")
     if not vs:
@@ -515,6 +517,10 @@ def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration):
         frag.append(f"[{cur}]null[tlv]")
         vlab = "tlv"
     if not auds:
+        if any(track.get("muted") for track in tl["tracks"]):
+            # Keep a silent timeline output; the caller must not fall back to the original unmuted input.
+            frag.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{D:.6f}[tla]")
+            return ";".join(frag), vlab, "tla"
         return ";".join(frag), vlab, None
     if len(auds) == 1:
         frag.append(f"[{auds[0]}]apad=whole_dur={D:.3f},atrim=0:{D:.3f}[tla]")

@@ -7,10 +7,11 @@ import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
 import type { Timeline as TimelineModel } from '../../engine-ts/timeline';
 import { projectStore, selectProject, selectionStore, useProjectStore } from '../store';
+import { setTrackMuted } from '../store/timelineCommands';
 import type { TimelineCommand } from '../store/timelineCommands';
 import { TimelineV2 } from './TimelineV2';
 import { addMarker } from './trackEdit';
-import type { Marker } from './trackEdit';
+import type { Marker, TrackFlagMap } from './trackEdit';
 
 export const RULER_ALLOWANCE = 24;
 
@@ -35,7 +36,10 @@ export function TimelinePanelV2({ style, width: fixedWidth }: TimelinePanelV2Pro
   const selected = useStore(selectionStore, (s) => s.selected);
   const playhead = useStore(selectionStore, (s) => s.playhead);
   const markers = useStore(selectionStore, (s) => s.markers);
-  const flags = useStore(selectionStore, (s) => s.flags);
+  const editorFlags = useStore(selectionStore, (s) => s.flags);
+  const flags: TrackFlagMap = Object.fromEntries((timeline?.tracks ?? []).map((track) => [track.id, {
+    locked: editorFlags[track.id]?.locked ?? false, muted: track.muted === true,
+  }]));
   const body = useRef<HTMLDivElement | null>(null);
   const [measured, setMeasured] = useState(fixedWidth ?? 800);
 
@@ -93,7 +97,14 @@ export function TimelinePanelV2({ style, width: fixedWidth }: TimelinePanelV2Pro
               selection={selected}
               onSelection={(ids) => selectionStore.getState().select(ids)}
               onSeek={(t) => selectionStore.getState().setPlayhead(t)}
-              onFlags={(f) => selectionStore.getState().setFlags(f)}
+              onFlags={(next) => {
+                for (const track of timeline.tracks) {
+                  if (next[track.id]?.muted !== flags[track.id].muted) {
+                    onCommand(setTrackMuted(track.id, next[track.id]?.muted === true));
+                  }
+                }
+                selectionStore.getState().setFlags(next);
+              }}
               onCommand={onCommand}
             />
           </>

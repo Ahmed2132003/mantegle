@@ -55,6 +55,7 @@ export interface Track {
   id: string;
   kind: TrackKind;
   clips: Clip[];
+  muted?: boolean;
 }
 
 export interface Timeline {
@@ -166,7 +167,10 @@ export function normalise(raw: Timeline): Timeline {
         throw new TimelineError('OVERLAP', `track '${t.id}': clips '${clips[i - 1].id}' and '${clips[i].id}' overlap`);
       }
     }
-    return { id: t.id, kind: t.kind, clips };
+    if ('muted' in t && typeof t.muted !== 'boolean') {
+      throw new TimelineError('BAD_MUTE', `track '${t.id}' muted must be a boolean`);
+    }
+    return { id: t.id, kind: t.kind, clips, ...(t.muted ? { muted: true } : {}) };
   });
   return { version: MODEL_VERSION, tracks };
 }

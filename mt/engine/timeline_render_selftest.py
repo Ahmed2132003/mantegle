@@ -328,11 +328,31 @@ def run_p38(rec):
             import shutil
             shutil.rmtree(work, ignore_errors=True)
 
+    def t_lane_mute():
+        import mt.render as R
+        with tempfile.TemporaryDirectory(prefix="mt_mute_") as work:
+            src = os.path.join(work, "tone.mp4")
+            if not _clip(src, 270, 480, "red", 440, dur=2):
+                return False, "failed to generate test source"
+            def output(muted):
+                path = os.path.join(work, f"{muted}.mp4")
+                timeline = {"version": 1, "tracks": [{"id": "v1", "kind": "video", "muted": muted,
+                    "clips": [{"id": "c1", "src": src, "in": 0, "out": 2, "start": 0}]}]}
+                R.render(base_cfg(work, output=path, video=src, timeline=timeline))
+                return path
+            plain, muted = output(False), output(True)
+            a, b = _loudness(plain, .2, 1.5), _loudness(muted, .2, 1.5)
+            picture = _pixel(muted, 0.8)
+            ok = (a is not None and a > -40 and b is not None and b < -65 and picture is not None
+                  and picture[0] > 150 and abs(_duration(plain) - _duration(muted)) < .05)
+            return ok, f"mean dB: {a} -> {b}; picture: {picture}; duration: {_duration(muted)}"
+
     chk("GRAPH", t_graph)
     chk("LEGACY-IDENTICAL", t_legacy_identical)
     chk("RENDER-2CLIPS", t_render_two_clips)
     chk("AUDIO-GAP-SUM", t_audio_gap_and_sum)
     chk("UPPER-TRACK", t_upper_track)
+    chk("LANE-MUTE", t_lane_mute)
     chk("STILL-PREVIEW", t_still_and_preview)
     chk("TRACK-LIMIT", t_track_limit)
     chk("NO-VIDEO-GOLDENS", t_no_video_and_goldens)

@@ -298,7 +298,12 @@ def normalise(raw):
         for a, b in zip(clean, clean[1:]):
             if b["start"] < clip_end(a) - EPS:
                 raise TimelineError("OVERLAP", "track %r: clips %r and %r overlap" % (tid, a["id"], b["id"]))
-        out_tracks.append({"id": tid, "kind": kind, "clips": clean})
+        if t.get("muted", False) is not True and t.get("muted", False) is not False:
+            raise TimelineError("BAD_MUTE", "track %r muted must be a boolean" % tid)
+        track = {"id": tid, "kind": kind, "clips": clean}
+        if t.get("muted"):
+            track["muted"] = True
+        out_tracks.append(track)
     return {"version": MODEL_VERSION, "tracks": out_tracks}
 
 
