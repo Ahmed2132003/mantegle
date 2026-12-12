@@ -22,6 +22,8 @@ import { captionsIo, loadCaptionsManifest } from '../captions/captionsIo';
 import { ExportWorkflow, isExportEnabled } from '../export/ExportDialog';
 import { AutoCaptionsWizard, isAutoCaptionsEnabled } from '../ai/AutoCaptionsWizard';
 import { TranscriptPanel, isTranscriptEnabled } from '../transcript/TranscriptPanel';
+import { AudioPanel, isAudioPanelEnabled } from '../audio/AudioPanel';
+import { AiToolsPanel, isAiToolsEnabled } from '../ai/AiToolsPanel';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -55,6 +57,8 @@ export function App() {
   const [exportOn] = useState(isExportEnabled);
   const [autoCaptionsOn] = useState(isAutoCaptionsEnabled);
   const [transcriptOn] = useState(isTranscriptEnabled);
+  const [audioOn] = useState(isAudioPanelEnabled);
+  const [aiToolsOn] = useState(isAiToolsEnabled);
   // Set only when the timeline is enabled; the live preview then shares this clock with it.
   const [clock] = useState(() => (isTimelineEnabled() ? createPlaybackClock() : undefined));
 
@@ -136,6 +140,8 @@ export function App() {
           />
         )}
         {autoCaptionsOn && <AutoCaptionsWizard style={{ maxHeight: 240, overflow: 'auto' }} />}
+        {audioOn && <AudioPanel style={{ maxHeight: 260, overflow: 'auto' }} />}
+        {aiToolsOn && <AiToolsPanel style={{ maxHeight: 240, overflow: 'auto' }} />}
         {transcriptOn && (
           <TranscriptPanel
             style={{ height: 320 }}

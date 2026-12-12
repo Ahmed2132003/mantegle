@@ -158,6 +158,16 @@ export interface RpcMethods {
     params: { path: string; words?: string; params?: Obj; fillers?: Obj } & Cache;
     result: Obj;
   };
+  /** P31: face track over one clip (slow: one decode pass; OpenCV is optional). */
+  track_reframe: {
+    params: { path: string; sample_fps?: number; smooth?: Obj };
+    result: Obj;
+  };
+  /** P32: punch-in zoom suggestions (cheap unless audio peaks are requested). */
+  suggest_zoom: {
+    params: { words?: string | Obj; media?: string; strength?: string; audio?: boolean; duration?: number };
+    result: Obj;
+  };
 }
 export type RpcMethodName = keyof RpcMethods;
 
@@ -187,6 +197,8 @@ export const RPC_METHODS = [
   'download_model',
   'transcribe',
   'suggest_cuts',
+  'track_reframe',
+  'suggest_zoom',
 ] as const satisfies readonly RpcMethodName[];
 
 export function isRpcMethod(value: unknown): value is RpcMethodName {
