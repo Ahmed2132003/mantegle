@@ -39,6 +39,9 @@ OPERATIONS are pure: each returns a NEW timeline and raises TimelineError(code, 
   move(timeline, clip_id, start, track_id=None) move within or across tracks
   ripple(timeline, clip_id, delta)             shift everything after this clip on its track (closing/opening a gap)
   resolve_overlaps(timeline, strategy)         'push' (default) | 'trim' | 'drop', deterministic
+  snap_targets(timeline, track_id)             the times a drag snaps to; snap(t, targets, threshold) picks one
+  snap_move(timeline, clip_id, start, threshold)  move with snapping
+  ripple_delete(timeline, clip_id)             delete a clip and close the gap on its track (P43A)
   duration(timeline)                           the longest track, in timeline seconds
   clip_at(timeline, track_id, t)               the clip playing at timeline time t, or None
   edl_from_timeline(timeline, track_id)        {"segments": [{src_in, src_out, speed}]} for that track
@@ -50,7 +53,8 @@ OPERATIONS are pure: each returns a NEW timeline and raises TimelineError(code, 
 Public: MODEL_VERSION, MAX_TRACKS, TRANSITIONS, MIN_CLIP, SPEED_MIN, MAX_SPEED, REVERSE_MAX, PITCH_MODES, TRACK_KINDS,
 TimelineError, normalise, is_legacy, from_cfg, to_cfg, clip_pieces,
 upgrade_cfg,
-empty_timeline, duration, clip_at, edl_from_timeline, place, trim, split, move, ripple, resolve_overlaps, find_clip.
+empty_timeline, duration, clip_at, edl_from_timeline, place, trim, split, move, ripple, resolve_overlaps, find_clip,
+snap_targets, snap, snap_move, ripple_delete.
 """
 import copy
 import math
@@ -478,6 +482,57 @@ def ripple(timeline, clip_id, delta):
             moved = {**copy.deepcopy(c), "start": c["start"] + d}
             if moved["start"] < -EPS:
                 raise TimelineError("OUT_OF_RANGE", "ripple would push %r before zero" % c["id"])
+            clips.append(moved)
+        else:
+            clips.append(copy.deepcopy(c))
+    return _with_clips(timeline, track["id"], clips)
+
+
+def snap_targets(timeline, track_id=None):
+    """P43A: the times a drag should snap to - 0, the start and end of every clip on the track (or on every track when
+    track_id is None) and the timeline's composed length, deduplicated and sorted."""
+    tracks = [t for t in timeline.get("tracks", []) if track_id is None or t["id"] == track_id]
+    out = {0.0, round(composed_duration(timeline), 6)}
+    for t in tracks:
+        for c in t.get("clips", []):
+            out.add(round(float(c["start"]), 6))
+            out.add(round(clip_end(c), 6))
+    return sorted(out)
+
+
+def snap(t, targets, threshold=0.15):
+    """P43A: the nearest target within `threshold` of t, else t itself. The tie goes to the earlier target, and the input is
+    returned unchanged when there is nothing to snap to (so a drag with snap off is just snap(..., threshold=0))."""
+    if threshold <= 0 or not targets:
+        return float(t)
+    best, best_d = float(t), float(threshold) + 1e-9
+    for cand in targets:
+        d = abs(float(cand) - float(t))
+        if d < best_d - 1e-12 or (abs(d - best_d) <= 1e-12 and float(cand) < best):
+            best, best_d = float(cand), d
+    return best
+
+
+def snap_move(timeline, clip_id, start, threshold=0.15, track_id=None):
+    """P43A: move a clip to the nearest snap point (its own start/end are not targets, so a clip does not snap to itself)."""
+    track, clip = find_clip(timeline, clip_id)
+    targets = [x for x in snap_targets(timeline, track["id"])
+               if abs(x - float(clip["start"])) > 1e-9 and abs(x - clip_end(clip)) > 1e-9]
+    return move(timeline, clip_id, snap(start, targets, threshold), track_id)
+
+
+def ripple_delete(timeline, clip_id):
+    """P43A: remove a clip and close the gap - everything that starts at or after its end on that track moves earlier by the
+    clip's own length. The inverse of a ripple insert, and the operation an editor's "ripple delete" key runs."""
+    track, clip = find_clip(timeline, clip_id)
+    length = clip_length(clip)
+    end = clip_end(clip)
+    clips = []
+    for c in track["clips"]:
+        if c["id"] == clip_id:
+            continue
+        if c["start"] >= end - EPS:
+            moved = {**copy.deepcopy(c), "start": max(0.0, c["start"] - length)}
             clips.append(moved)
         else:
             clips.append(copy.deepcopy(c))

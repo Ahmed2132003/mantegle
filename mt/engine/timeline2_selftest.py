@@ -320,6 +320,33 @@ def run_p37(rec):
     chk("QUERIES", t_queries)
     chk("EDL-VIEW", t_edl_view)
     chk("PROPERTY-OPS", t_property_ops)
+    def t_snap_and_ripple_delete():
+        """P43A: the two operations the TS editor mirrors - snapping a drag to the neighbouring edges, and a delete that closes
+        the gap."""
+        T = _T()
+        tl = _tl(_track("v1", "video", _clip("a", "s.mp4", 0, 2, 0.0), _clip("b", "s.mp4", 0, 2, 3.0),
+                        _clip("c", "s.mp4", 0, 2, 6.0)))
+        targets = T.snap_targets(tl, "v1")
+        near = T.snap(2.9, targets, 0.15)
+        far = T.snap(2.6, targets, 0.15)
+        off = T.snap(2.9, targets, 0.0)
+        tie = T.snap(2.5, [2.0, 3.0], 1.0)                 # a tie goes to the earlier target
+        moved = T.snap_move(tl, "c", 5.05, 0.15)
+        moved_start = T.find_clip(moved, "c")[1]["start"]
+        deleted = T.ripple_delete(tl, "b")
+        after = [(c["id"], c["start"]) for c in T.find_track(deleted, "v1")["clips"]]
+        missing = None
+        try:
+            T.ripple_delete(tl, "zzz")
+        except T.TimelineError as e:
+            missing = e.code
+        ok = (targets == [0.0, 2.0, 3.0, 5.0, 6.0, 8.0] and _close(near, 3.0) and _close(far, 2.6)
+              and _close(off, 2.9) and _close(tie, 2.0) and _close(moved_start, 5.0)
+              and after == [("a", 0.0), ("c", 4.0)] and missing == "NOT_FOUND")
+        return ok, "targets=%r snap=%r/%r tie=%r moved=%.2f after_delete=%r" % (targets, near, far, tie, moved_start,
+                                                                               after)
+
+    chk("SNAP-RIPPLE-DELETE", t_snap_and_ripple_delete)
     chk("SCHEMA", t_schema)
     chk("GOLDENS-UNCHANGED", t_goldens_unchanged)
 
