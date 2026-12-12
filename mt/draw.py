@@ -158,13 +158,15 @@ def _chamfer(x0, y0, x1, y1, c):
 # Timeline items
 # ----------------------------------------------------------------------------
 class Item:
-    __slots__ = ("sprite", "start", "end", "cx", "cy", "anim", "dur", "out", "opacity", "rtl")
+    __slots__ = ("sprite", "start", "end", "cx", "cy", "anim", "dur", "out", "opacity", "rtl", "tracks")
 
-    def __init__(self, sprite, start, end, cx, cy, anim="fade", dur=0.5, out=True, opacity=1.0, rtl=False):
+    def __init__(self, sprite, start, end, cx, cy, anim="fade", dur=0.5, out=True, opacity=1.0, rtl=False,
+                 tracks=None):
         self.sprite, self.start, self.end = sprite, start, end
         self.cx, self.cy = cx, cy
         self.anim, self.dur, self.out = anim, dur, out
         self.opacity, self.rtl = opacity, rtl
+        self.tracks = tracks          # P42: validated keyframe tracks (mt.keyframes.clean_tracks), None = none
 
     def progress(self, t):
         L = self.end - self.start

@@ -18,8 +18,8 @@
     }}},
     "background": {"type": ["object", "null"]},
     "layers": {"type": "array"},
-    "texts": {"type": "array", "items": {"type": "object"}},
-    "elements": {"type": "array", "items": {"type": "object"}},
+    "texts": {"type": "array", "items": {"type": "object", "properties": {"keyframes": {"$ref": "#/definitions/keyframes"}}}},
+    "elements": {"type": "array", "items": {"type": "object", "properties": {"keyframes": {"$ref": "#/definitions/keyframes"}}}},
     "colour": {
       "type": ["object", "null"],
       "description": "P41: the GLOBAL grade, applied to the whole finished frame. A clip may carry its own colour with the same keys (applied to that clip first). Rules: mt.colour.",
@@ -110,6 +110,35 @@
     }
   },
   "definitions": {
+    "keyframes": {
+      "description": "P42: property tracks. A list of {prop, points:[{t, v, ease}]} or an object {prop: track}. t is ITEM-LOCAL seconds. Rules and the evaluator: mt.keyframes.",
+      "oneOf": [
+        {"type": "array", "items": {"$ref": "#/definitions/keyframeTrack"}},
+        {"type": "object", "additionalProperties": {"$ref": "#/definitions/keyframeTrack"}}
+      ]
+    },
+    "keyframeTrack": {
+      "type": "object",
+      "required": ["points"],
+      "additionalProperties": true,
+      "properties": {
+        "prop": {"type": "string", "enum": ["x", "y", "scale", "rotation", "opacity"]},
+        "points": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["t", "v"],
+            "additionalProperties": true,
+            "properties": {
+              "t": {"type": "number"},
+              "v": {"type": "number"},
+              "ease": {"type": "string", "enum": ["linear", "ease-in", "ease-out", "cubic", "back"]}
+            }
+          }
+        }
+      }
+    },
     "colour": {
       "type": "object",
       "additionalProperties": true,

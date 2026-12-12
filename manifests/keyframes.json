@@ -1,0 +1,212 @@
+{
+ "manifest_version": 1,
+ "key": "keyframes",
+ "name_en": "Keyframes",
+ "name_ar": "الكيفريمز",
+ "scope": "texts[].keyframes, elements[].keyframes (P42); clips later",
+ "notes": "P42: t is ITEM-LOCAL seconds (0 = the item's start). Before the first point the first value is held, after the last point the last value. ease belongs to the segment that STARTS at that point. The samples below are the parity vectors: the desktop's TS evaluator must reproduce every v for its t exactly (6 decimals).",
+ "props": [
+  "x",
+  "y",
+  "scale",
+  "rotation",
+  "opacity"
+ ],
+ "eases": [
+  "linear",
+  "ease-in",
+  "ease-out",
+  "cubic",
+  "back"
+ ],
+ "defaults": {
+  "x": 0.0,
+  "y": 0.0,
+  "scale": 1.0,
+  "rotation": 0.0,
+  "opacity": 1.0
+ },
+ "parity": {
+  "version": 1,
+  "eases": [
+   "linear",
+   "ease-in",
+   "ease-out",
+   "cubic",
+   "back"
+  ],
+  "props": [
+   "x",
+   "y",
+   "scale",
+   "rotation",
+   "opacity"
+  ],
+  "tracks": [
+   {
+    "prop": "x",
+    "points": [
+     {
+      "t": 0.0,
+      "v": 0.0,
+      "ease": "linear"
+     },
+     {
+      "t": 2.0,
+      "v": 200.0,
+      "ease": "ease-in"
+     },
+     {
+      "t": 4.0,
+      "v": 100.0,
+      "ease": "linear"
+     }
+    ],
+    "samples": [
+     {
+      "t": 0.0,
+      "v": 0.0
+     },
+     {
+      "t": 0.5,
+      "v": 50.0
+     },
+     {
+      "t": 1.0,
+      "v": 100.0
+     },
+     {
+      "t": 1.5,
+      "v": 150.0
+     },
+     {
+      "t": 2.0,
+      "v": 200.0
+     },
+     {
+      "t": 2.5,
+      "v": 193.75
+     },
+     {
+      "t": 3.0,
+      "v": 175.0
+     },
+     {
+      "t": 3.5,
+      "v": 143.75
+     },
+     {
+      "t": 4.0,
+      "v": 100.0
+     }
+    ]
+   },
+   {
+    "prop": "opacity",
+    "points": [
+     {
+      "t": 0.0,
+      "v": 0.0,
+      "ease": "cubic"
+     },
+     {
+      "t": 1.5,
+      "v": 1.0,
+      "ease": "linear"
+     }
+    ],
+    "samples": [
+     {
+      "t": 0.0,
+      "v": 0.0
+     },
+     {
+      "t": 0.1875,
+      "v": 0.007812
+     },
+     {
+      "t": 0.375,
+      "v": 0.0625
+     },
+     {
+      "t": 0.5625,
+      "v": 0.210938
+     },
+     {
+      "t": 0.75,
+      "v": 0.5
+     },
+     {
+      "t": 0.9375,
+      "v": 0.789062
+     },
+     {
+      "t": 1.125,
+      "v": 0.9375
+     },
+     {
+      "t": 1.3125,
+      "v": 0.992188
+     },
+     {
+      "t": 1.5,
+      "v": 1.0
+     }
+    ]
+   },
+   {
+    "prop": "scale",
+    "points": [
+     {
+      "t": 0.0,
+      "v": 1.0,
+      "ease": "back"
+     },
+     {
+      "t": 1.0,
+      "v": 1.4,
+      "ease": "linear"
+     }
+    ],
+    "samples": [
+     {
+      "t": 0.0,
+      "v": 1.0
+     },
+     {
+      "t": 0.125,
+      "v": 1.19717
+     },
+     {
+      "t": 0.25,
+      "v": 1.326964
+     },
+     {
+      "t": 0.375,
+      "v": 1.402046
+     },
+     {
+      "t": 0.5,
+      "v": 1.435079
+     },
+     {
+      "t": 0.625,
+      "v": 1.438727
+     },
+     {
+      "t": 0.75,
+      "v": 1.425655
+     },
+     {
+      "t": 0.875,
+      "v": 1.408524
+     },
+     {
+      "t": 1.0,
+      "v": 1.4
+     }
+    ]
+   }
+  ]
+ }
+}

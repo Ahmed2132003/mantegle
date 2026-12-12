@@ -219,6 +219,20 @@ def _load_job(path):
         raise ValueError(f"job file '{Path(path).name}' is not valid JSON ({e})")
 
 
+def _item_tracks(raw):
+    """P42: an item's "keyframes" (a list of tracks or a {prop: track} object) as validated tracks, or None. A broken track is
+    reported once and ignored, so one bad item cannot stop a render."""
+    kf = (raw or {}).get("keyframes")
+    if not kf:
+        return None
+    from mt.keyframes import KeyframeError, clean_tracks
+    try:
+        return clean_tracks(kf) or None
+    except KeyframeError as e:
+        _warn("keyframes ignored on one item: %s" % e)
+        return None
+
+
 def build_items(cfg, duration, edl=None):
     """P28B: the single entry where the EDL is applied to timing. With edl=None (no cfg["edl"], or edl.on false) this is exactly
     the old build_items. With an Edl from render_edl the items are built from a remapped copy of cfg (timed keys, caption cues)
@@ -262,7 +276,7 @@ def _build_items(cfg, duration):
             cx, cy = resolve_pos(e["pos"], spr.width, spr.height, W, H)
         items.append(Item(spr, e["start"], min(e["end"], duration + 1), cx, cy,
                           e.get("anim", "fade"), e.get("anim_dur", 0.5), True,
-                          e.get("opacity", 100) / 100.0))
+                          e.get("opacity", 100) / 100.0, tracks=_item_tracks(e)))
 
     if get_template(cfg)["id"] == 3 and cfg.get("_t2_still") and cfg.get("video_layers"):      # T3 still: side video layers as first-frame cards
         from mt.templates.t3.layout import t3_side_video_items
@@ -274,7 +288,7 @@ def _build_items(cfg, duration):
         cx, cy = resolve_pos(t["pos"], spr.width, spr.height, W, H)
         items.append(Item(spr, t["start"], min(t["end"], duration + 1), cx, cy,
                           t.get("anim", "fade"), t.get("anim_dur", 0.5), True, 1.0,
-                          rtl=is_rtl_text(t["text"])))
+                          rtl=is_rtl_text(t["text"]), tracks=_item_tracks(t)))
 
     # template-specific items (HUD cards for Template 1 / Custom; Template 2 plugs in here)
     items += get_template(cfg)["build_items"](cfg, duration, splits, lbox, rbox)
@@ -1280,6 +1294,9 @@ def _render(cfg):
             for it in items:
                 if it.start <= t < it.end:
                     st = anim_state(it.anim, it.progress(t), W, H)
+                    if getattr(it, "tracks", None):          # P42: keyframes override the animation's state
+                        from mt.keyframes import state_with_tracks
+                        st = state_with_tracks(it, t, st)
                     active.append((it, st))
                     sig.append((id(it), round(st[0], 3), round(st[1]), round(st[2]), round(st[3], 3),
                                 round(st[4], 1), None if st[5] is None else round(st[5], 3)))
@@ -1464,7 +1481,11 @@ def render_still(cfg, out_png, t=0.5):
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         for it in items:
             if it.start <= t < it.end:
-                draw_item(ov, it, anim_state(it.anim, it.progress(t), W, H))
+                _st = anim_state(it.anim, it.progress(t), W, H)
+                if getattr(it, "tracks", None):              # P42
+                    from mt.keyframes import state_with_tracks
+                    _st = state_with_tracks(it, t, _st)
+                draw_item(ov, it, _st)
         img.alpha_composite(ov)
         Path(out_png).parent.mkdir(parents=True, exist_ok=True)
         img.convert("RGB").save(out_png)
