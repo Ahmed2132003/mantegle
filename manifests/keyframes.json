@@ -3,7 +3,7 @@
  "key": "keyframes",
  "name_en": "Keyframes",
  "name_ar": "الكيفريمز",
- "scope": "texts[], elements[], image layers[] and cards in the active template. Tracks use item-local seconds.",
+ "scope": "texts[], elements[], image layers[], video_layers[] and cards in the active template. Tracks use item-local seconds.",
  "notes": "P42: t is ITEM-LOCAL seconds (0 = the item's start). Before the first point the first value is held, after the last point the last value. ease belongs to the segment that STARTS at that point. The samples below are the parity vectors: the desktop's TS evaluator must reproduce every v for its t exactly (6 decimals).",
  "props": [
   "x",

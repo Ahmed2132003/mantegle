@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 from mt.captions import caption_streams, find_trigger, parse_srt
 from mt.common import probe
 from mt.draw import Item
+from mt.keyframes import item_tracks, state_with_tracks
 from mt.templates.t3 import dynamic as _dyn
 from mt.templates.t3.static import t3_warn, K, VIDEO_BOX, TAG_BOX, UNDERLINE, t3_font, t3_frame_layer, t3_headline_layer
 
@@ -763,7 +764,7 @@ def _el_side_items(cfg, e, duration, cfgx, im, t3, cap):
     (cx, cy, w, h, sh), end = r
     spr = _el_shear(t3_el_card_sprite(im, w, h, cfgx, t3["accent"]), sh)
     return [Item(spr, start, end, cx, cy, e.get("anim", "fade"), e.get("anim_dur", 0.5), out=True,
-                 opacity=e.get("opacity", 100) / 100.0)]
+                 opacity=e.get("opacity", 100) / 100.0, tracks=item_tracks(e))]
 
 
 # ---- video layers beside the frame (place "side": opt-in, same geometry / look as the image cards) --------------------------
@@ -790,7 +791,16 @@ def t3_side_video_items(cfg, duration):
     from mt.templates.t3.static import t3_cfg
     t3, out = t3_cfg(cfg.get("t3")), []
     for L in t3_split_side_video_layers(cfg)[1]:
-        fr = _video_frame(L["path"], 0.0)
+        t = max(0, float(cfg.get("_item_still_time", L["start"])) - float(L["start"]))
+        if t > 0:
+            if t >= float(L["end"]) - float(L["start"]):
+                continue
+            try:
+                length = probe(L["path"])["duration"]
+                t = t % length if length > 0 else 0
+            except (OSError, ValueError, KeyError):
+                t = 0
+        fr = _video_frame(L["path"], t)
         cfgx = t3_el_cfg(dict(L, style="card", place="side"))
         if fr is None or cfgx is None:
             continue
@@ -868,6 +878,9 @@ def t3_side_video_prepare(cfg, info, tmpdir):
         ref = compose(Image.new("RGB", (w, h), (0, 0, 0)))
         Wp, Hp = int(ref.width * 1.3) // 2 * 2 + 2, int(ref.height * 1.3) // 2 * 2 + 2       # room for the pop overshoot
         x0, y0 = int(round(cx - Wp / 2.0)), int(round(cy - Hp / 2.0))
+        tracks = item_tracks(L)
+        if tracks:
+            Wp, Hp, x0, y0 = W, H, 0, 0
         e = min(e_true, dur_eff)
         nfr = max(1, int(math.ceil((e - s0) * fps_f)))
         out = os.path.join(tmpdir, f"t3sidevl{n}.mov")
@@ -889,9 +902,11 @@ def t3_side_video_prepare(cfg, info, tmpdir):
                     raw += ch
                 fr = Image.frombytes("RGB", (w, h), raw) if len(raw) == need else (last or Image.new("RGB", (w, h), (24, 15, 12)))
                 last = fr
-                it = Item(compose(fr), s0, e_true, Wp / 2.0, Hp / 2.0, anim, adur, out=True, opacity=L.get("opacity", 100) / 100.0)
+                it = Item(compose(fr), s0, e_true, cx if tracks else Wp / 2.0, cy if tracks else Hp / 2.0,
+                          anim, adur, out=True, opacity=L.get("opacity", 100) / 100.0, tracks=tracks)
                 cv = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0))
-                draw_item(cv, it, anim_state(it.anim, it.progress(s0 + i / fps_f), W, H))
+                t = s0 + i / fps_f
+                draw_item(cv, it, state_with_tracks(it, t, anim_state(it.anim, it.progress(t), W, H)))
                 wr.stdin.write(cv.tobytes())
             wr.stdin.close()
         except (BrokenPipeError, OSError):
@@ -899,7 +914,9 @@ def t3_side_video_prepare(cfg, info, tmpdir):
         finally:
             rd.kill()
             rd.wait()
-        err = wr.stderr.read().decode("utf-8", "replace")
+            rd.stdout.close()
+        with wr.stderr:
+            err = wr.stderr.read().decode("utf-8", "replace")
         if wr.wait() != 0 or not os.path.isfile(out):
             raise SystemExit("[!] Could not prepare the side video card:\n" + err[-800:])
         layers.append({"path": out, "start": s0, "end": e, "area": "canvas", "mode": "fit", "fade": 0.0, "_xy": [x0, y0]})

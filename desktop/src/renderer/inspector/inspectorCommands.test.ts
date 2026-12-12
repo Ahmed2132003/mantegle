@@ -210,6 +210,7 @@ describe('the dispatcher', () => {
 
 test.each([
   ['layers', { layers: [{ path: 'logo.png' }] }],
+  ['video_layers', { video_layers: [{ path: 'broll.mp4', start: 1, end: 7 }] }],
   ['cards', { cards: [{ l1: 'HUD' }] }],
   ['t2.cards', { t2: { cards: [{ media: 'card.png' }] } }],
   ['t3.cards', { t3: { cards: [{ media: 'card.mp4' }] } }],

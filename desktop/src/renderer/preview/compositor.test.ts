@@ -282,3 +282,19 @@ test('applies exported keyframes from the original local clock of a split sprite
   expect(params['a.png']?.dest.x).toBe(45);
   expect(params['a.png']?.alpha).toBeCloseTo(0.2);
 });
+
+test('draws keyed video overlay thumbnails on the right side of the foreground plate', async () => {
+  const tl = clone();
+  const common = {
+    ...tl.items[0]!, start: 1, end: 3, opacity: 1, fade: 0.5,
+    keyframes: { x: { prop: 'x' as const, points: [{ t: 0, v: 20, ease: 'linear' as const }] } },
+  };
+  tl.video_overlays = [
+    { ...common, id: 'under', sprite_png: 'under.png', under_fg: true },
+    { ...common, id: 'over', sprite_png: 'over.png', under_fg: false },
+  ];
+  const { log, params } = await frame(tl, 1.25);
+  expect(log.slice(2, 5)).toEqual(['under.png', 'fg.png', 'over.png']);
+  expect(params['over.png']?.dest.x).toBe(40);
+  expect(params['over.png']?.alpha).toBeCloseTo(0.5);
+});

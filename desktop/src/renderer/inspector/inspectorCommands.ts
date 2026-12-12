@@ -39,7 +39,7 @@ export class InspectorError extends Error {
   }
 }
 
-export const ITEM_KINDS = ['texts', 'elements', 'layers', 'cards', 't2.cards', 't3.cards', 't4.cards'] as const;
+export const ITEM_KINDS = ['texts', 'elements', 'layers', 'video_layers', 'cards', 't2.cards', 't3.cards', 't4.cards'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
 const record = (v: unknown): Record<string, unknown> =>

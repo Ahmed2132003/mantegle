@@ -43,6 +43,7 @@ export interface Timeline {
   background_png: string;
   foreground_png: string | null;
   items: TimelineItem[];
+  video_overlays?: (TimelineItem & { under_fg: boolean; fade: number })[];
   caption_groups: CaptionStream[];
   cache_dir: string;
 }
@@ -165,7 +166,7 @@ export class SpriteCache<T> {
 
 /** Loads every plate and sprite of a timeline. Failures are recorded in the cache. */
 export async function preloadTimeline<T>(cache: SpriteCache<T>, timeline: Timeline): Promise<void> {
-  const paths = [timeline.background_png, ...timeline.items.map((i) => i.sprite_png)];
+  const paths = [timeline.background_png, ...timeline.items.map((i) => i.sprite_png), ...(timeline.video_overlays ?? []).map((i) => i.sprite_png)];
   if (timeline.foreground_png) paths.push(timeline.foreground_png);
   await Promise.all(paths.map((p) => cache.load(p)));
 }
@@ -269,14 +270,16 @@ function rotatedSize(w: number, h: number, degrees: number): { w: number; h: num
 }
 
 /** Geometry of mt.draw.draw_item for one item at time t; null when nothing is drawn. */
-function placeItem(item: TimelineItem, t: number, W: number, H: number): DrawParams | null {
+function placeItem(item: TimelineItem, t: number, W: number, H: number, fade = 0): DrawParams | null {
   const progress = itemProgress(item, t);
   const out = Math.min(item.anim_dur, (item.end - item.start) / 2);
   const p = item.tile_progress && out > 1e-6 && (item.end - t) / out < 1 && t - item.start >= item.end - t
     ? -Math.max(0, (item.end - t) / out) : progress;
   const base = animState(item.anim, p, W, H);
   const s = item.keyframes ? { ...base, ...stateWithTracks(base, item.keyframes, t - (item.keyframe_start ?? item.start)) } : base;
-  const alpha = s.alpha * item.opacity;
+  const layerFade = fade > 0
+    ? Math.min(1, Math.max(0, (t - item.start) / fade)) * (1 - Math.min(1, Math.max(0, (t - Math.max(item.start, item.end - fade)) / fade))) : 1;
+  const alpha = s.alpha * item.opacity * layerFade;
   if (alpha < 0.004) return null;
 
   const src: Rect = { x: 0, y: 0, w: item.w, h: item.h };
@@ -371,9 +374,20 @@ export function renderFrame<T>(
     }
   }
 
+  const videoOverlays = (under: boolean) => {
+    if (layers.items === false) return;
+    for (const overlay of timeline.video_overlays ?? []) {
+      if (overlay.under_fg !== under || !isActive(overlay, t)) continue;
+      const params = placeItem(overlay, t, W, H, overlay.fade);
+      if (params && draw(overlay.sprite_png, params)) result.drawnItems.push(overlay.id);
+    }
+  };
+  videoOverlays(true);
   if (layers.foreground !== false && timeline.foreground_png) {
     draw(timeline.foreground_png, plate());
   }
+
+  videoOverlays(false);
 
   if (layers.items !== false) {
     for (const item of timeline.items) {

@@ -23,7 +23,7 @@ from mt import render as _r
 from mt.engine import api as _api
 from mt.engine import events as _ev
 
-ENGINE_VERSION = "mt-engine-p10.4"       # bump whenever rendering output may change: it is part of every cache key
+ENGINE_VERSION = "mt-engine-p10.5"       # bump whenever rendering output may change: it is part of every cache key
 PREVIEW_FPS = 5.0
 PREVIEW_MAX_SECONDS = 30.0
 _LOCK = threading.RLock()
@@ -256,6 +256,22 @@ def _export(cfg, cache_dir):
                     fg_png = _put(im.convert("RGBA"), "plates", cache_dir)
             items = [_item_record(i, it, cache_dir) for i, it in enumerate(_r.build_items(pf, dur, edl))]
             captions = _captions(pf, edl)
+            layers = pf.get("video_layers") or []
+            if edl is not None and layers:
+                from mt.edl import remap_cfg_timing
+                layers = remap_cfg_timing(edl, {"video_layers": layers})["video_layers"]
+            overlays = []
+            for j, layer in enumerate(layers):
+                tracks = _r._item_tracks(layer)
+                if not tracks or _r._is_t3_side_layer(pf, layer):
+                    continue
+                sprite = _r._video_layer_sprite(pf, layer, 0.0)
+                if sprite is None:
+                    continue
+                item = _r.video_layer_item(pf, layer, sprite, tracks)
+                rec = _item_record(j + len(items), item, cache_dir)
+                rec.update(fade=float(layer.get("fade", 0.3)), under_fg=bool(fg_png and layer.get("area", "box") != "canvas"))
+                overlays.append(rec)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         if tmp_c:
@@ -264,6 +280,7 @@ def _export(cfg, cache_dir):
             "video_box": copy.deepcopy(pf.get("video_box")),
             "background": {"type": bg.get("type"), "value": _json_val(bg.get("value"))},
             "background_png": bg_png, "foreground_png": fg_png, "items": items, "caption_groups": captions,
+            **({"video_overlays": overlays} if overlays else {}),
             "cache_dir": str(_root(cache_dir))}
 
 

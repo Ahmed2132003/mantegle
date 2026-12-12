@@ -18,6 +18,7 @@
     }}},
     "background": {"type": ["object", "null"]},
     "layers": {"$ref": "#/definitions/keyedItems"},
+    "video_layers": {"$ref": "#/definitions/keyedItems"},
     "cards": {"$ref": "#/definitions/keyedItems"},
     "t2": {"properties": {"cards": {"$ref": "#/definitions/keyedItems"}}},
     "t3": {"properties": {"cards": {"$ref": "#/definitions/keyedItems"}}},

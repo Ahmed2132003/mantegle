@@ -92,5 +92,53 @@ class ItemKeyframesTests(unittest.TestCase):
                 self.assertGreater(centers[1] - centers[0], 32)
 
 
+    @unittest.skipUnless(FFMPEG and shutil.which(FFMPEG), "FFmpeg unavailable")
+    def test_keyed_video_layer_moves_in_still_and_final_export(self):
+        from mt.engine.timeline import export_timeline
+        base = str(Path(self.work) / "main.mp4")
+        video = str(Path(self.work) / "overlay.mp4")
+        for color, size, path in (("red", "480x720", base), ("magenta", "160x100", video)):
+            subprocess.run([FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s={size}:r=10:d=3",
+                            "-c:v", "libx264", "-pix_fmt", "yuv420p", path], check=True)
+        keyframes = [*TRACKS, {"prop": "scale", "points": [{"t": 0, "v": 0.3}]},
+                     {"prop": "opacity", "points": [{"t": 0, "v": 0.9}]},
+                     {"prop": "rotation", "points": [{"t": 0, "v": 20}]}]
+        cfg = dict(self.base, video=base, video_layers=[{"path": video, "start": 0.5, "end": 2,
+                   "area": "canvas", "mode": "fit", "fade": 0, "keyframes": keyframes}])
+        self.assertEqual(validate_job(cfg), [])
+        manifest = export_timeline(cfg, self.work)
+        record, = manifest["video_overlays"]
+        self.assertEqual(record["keyframe_start"], 0.5)
+        self.assertEqual(record["keyframes"], K.clean_tracks(keyframes))
+        R.render(cfg)
+        centers = []
+        for t in (0.6, 1.5):
+            snap = str(Path(self.work) / f"overlay-{t}.png")
+            R.render_still(cfg, snap, t)
+            with Image.open(snap) as image:
+                still_center = self.centroid(image)
+            movie_center = self.centroid(R._frame_at(cfg["output"], t))
+            self.assertAlmostEqual(still_center, movie_center, delta=2)
+            centers.append(movie_center)
+        self.assertAlmostEqual(centers[1] - centers[0], 90, delta=2)
+
+
+    @unittest.skipUnless(FFMPEG and shutil.which(FFMPEG), "FFmpeg unavailable")
+    def test_t3_side_video_layer_has_keyframes_in_bake_and_still_item(self):
+        from mt.templates.t3.layout import t3_side_video_items, t3_side_video_prepare
+        video = str(Path(self.work) / "side.mp4")
+        subprocess.run([FFMPEG, "-y", "-v", "error", "-loop", "1", "-i", self.image, "-t", "1",
+                        "-r", "10", "-pix_fmt", "yuv420p", video], check=True)
+        layer = {"path": video, "start": 0.25, "end": 1.25, "place": "side", "anim": "none", "keyframes": TRACKS}
+        cfg = dict(self.base, template_id=3, canvas=[1080, 1920], video_box={"x": 24, "y": 210, "w": 700, "h": 1000},
+                   video_layers=[layer], _t3_side_vl=[layer])
+        item, = t3_side_video_items(cfg, 2.0)
+        self.assertEqual(item.tracks, K.clean_tracks(TRACKS))
+        proxy, = t3_side_video_prepare(cfg, {"duration": 2, "fps": Fraction(10)}, self.work)
+        self.assertEqual(proxy["_xy"], [0, 0])
+        centers = [self.centroid(R._frame_at(proxy["path"], t)) for t in (0.1, 0.7)]
+        self.assertAlmostEqual(centers[1] - centers[0], 60, delta=2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1256,6 +1256,79 @@ def video_layer_area(cfg, L):
     return box["w"], box["h"]
 
 
+def video_layer_item(cfg, L, frame, tracks=None):
+    """The overlay sprite and centre after the source is scaled to its box/canvas."""
+    W, H = video_layer_area(cfg, L)
+    if L.get("area", "box") == "canvas":
+        ax, ay = 0, 0
+    else:
+        box = split_boxes(cfg)[1] if cfg.get("split") and cfg.get("_split_bg") else cfg["video_box"]
+        ax, ay = box["x"], box["y"]
+    if L.get("_xy"):
+        ax, ay = L["_xy"]
+    elif L.get("mode", "fill") != "fill":
+        ax, ay = ax + (W - frame.width) // 2, ay + (H - frame.height) // 2
+    return Item(frame.convert("RGBA"), float(L["start"]), float(L["end"]), ax + frame.width / 2,
+                ay + frame.height / 2, "none", tracks=tracks)
+
+
+def video_layer_state(item, t, fade):
+    from mt.keyframes import state_with_tracks
+    s, e = item.start, item.end
+    alpha = 1.0
+    if fade > 0:
+        alpha = min(1, max(0, (t - s) / fade)) * (1 - min(1, max(0, (t - max(s, e - fade)) / fade)))
+    return state_with_tracks(item, t, (alpha, 0, 0, 1, 0, None))
+
+
+def _bake_keyed_video_layer(cfg, L, proxy, tracks, fps, out_path):
+    """Stream pre-scaled frames through the same item painter as the still, in bounded memory."""
+    from mt.common import _read_exact
+    W, H = cfg["canvas"]
+    info = probe(proxy)
+    w, h = info["w"], info["h"]
+    rate = f"{fps.numerator}/{fps.denominator}"
+    ctx = _engine_ctx()
+    workers = []
+    with tempfile.TemporaryFile() as errors:
+        try:
+            rd = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-i", proxy, "-an",
+                                   "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+                                  stdout=subprocess.PIPE, stderr=errors, stdin=subprocess.DEVNULL)
+            workers.append(rd)
+            wr = subprocess.Popen([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba",
+                                   "-video_size", f"{W}x{H}", "-framerate", rate, "-i", "pipe:0", "-c:v", "qtrle",
+                                   "-pix_fmt", "argb", out_path], stdin=subprocess.PIPE, stderr=errors, stdout=subprocess.DEVNULL)
+            workers.append(wr)
+            limit = math.ceil((float(L["end"]) - float(L["start"])) * float(fps) - 1e-9)
+            n = 0
+            while n < limit:
+                if ctx is not None:
+                    ctx.check_cancel()
+                raw = _read_exact(rd.stdout, w * h * 3)
+                if len(raw) != w * h * 3:
+                    break
+                frame = Image.frombytes("RGB", (w, h), raw)
+                item = video_layer_item(cfg, L, frame, tracks)
+                canvas = Image.new("RGBA", (W, H))
+                draw_item(canvas, item, video_layer_state(item, item.start + n / float(fps), float(L.get("fade", 0.3))))
+                wr.stdin.write(canvas.tobytes())
+                n += 1
+            wr.stdin.close()
+            if wr.wait() != 0 or not n or (n < limit and rd.wait() != 0) or not os.path.isfile(out_path):
+                raise ValueError("could not bake the keyed video layer")
+        except (OSError, ValueError) as e:
+            errors.seek(0)
+            raise ValueError(f"could not prepare video-layer keyframes: {e} {errors.read().decode('utf-8', 'replace')[-500:]}") from e
+        finally:
+            for proc in reversed(workers):
+                _stop_process(proc)
+                for stream in (proc.stdin, proc.stdout):
+                    if stream is not None:
+                        stream.close()
+    return {**L, "path": out_path, "_xy": [0, 0], "fade": 0.0}
+
+
 def prepare_video_layers(cfg, info, tmpdir):
     """Pre-render every video layer (screen recording / b-roll) into a small, already
     scaled/cropped video with the right fps. This keeps FFmpeg's memory low even when
@@ -1289,8 +1362,12 @@ def prepare_video_layers(cfg, info, tmpdir):
             if ctx is not None:
                 raise RuntimeError("Could not prepare the video layer: " + r.stderr[-300:].strip())
             raise SystemExit("[!] Could not prepare the video layer:\n" + r.stderr[-800:])
-        L["path"] = proxy
-        out.append(L)
+        tracks = _item_tracks(L)
+        if tracks:
+            out.append(_bake_keyed_video_layer(cfg, L, proxy, tracks, fps, os.path.join(tmpdir, f"vlkey{i}.mov")))
+        else:
+            L["path"] = proxy
+            out.append(L)
     return out
 
 
@@ -1534,37 +1611,37 @@ def _first_frame(video, size_hint=None):
             pass
 
 
+def _video_layer_sprite(cfg, L, t):
+    frame = _frame_at(L["path"], t)
+    if frame is None:
+        return None
+    W, H = video_layer_area(cfg, L)
+    fit = L.get("mode", "fill") != "fill"
+    r = (min if fit else max)(W / frame.width, H / frame.height)
+    size = (max(2, round(frame.width * r)), max(2, round(frame.height * r)))
+    if fit:
+        size = tuple(max(2, n // 2 * 2) for n in size)
+    scaled = frame.resize(size, Image.LANCZOS)
+    if not fit:
+        x, y = max(0, (scaled.width - W) // 2), max(0, (scaled.height - H) // 2)
+        scaled = scaled.crop((x, y, x + W, y + H))
+    return scaled
+
+
 def _draw_video_layers_still(img, cfg, t):
     """Draw real video-overlay frames at the already mapped window, in the render's layer order."""
-    box = cfg["video_box"]
     for layer in cfg.get("video_layers") or []:
         s, e = float(layer["start"]), float(layer["end"])
-        if not s <= t < e:
+        if not s <= t < e or _is_t3_side_layer(cfg, layer):
             continue
-        if cfg["template_id"] == 3 and str(layer.get("place") or "").strip().lower() == "side":
-            continue  # the T3 side-card builder draws this separately
-        frame = _frame_at(layer["path"], t - s)
-        if frame is None:
-            continue
-        W, H = video_layer_area(cfg, layer)
-        fit = layer.get("mode", "fill") != "fill"
-        r = (min if fit else max)(W / frame.width, H / frame.height)
-        scaled = frame.resize((max(2, round(frame.width * r)), max(2, round(frame.height * r))), Image.LANCZOS)
-        if not fit:
-            l, top = max(0, (scaled.width - W) // 2), max(0, (scaled.height - H) // 2)
-            scaled = scaled.crop((l, top, l + W, top + H))
-        if layer.get("area", "box") == "canvas":
-            ax, ay = 0, 0
-        else:
-            base = split_boxes(cfg)[1] if cfg.get("split") and cfg.get("_split_bg") else box
-            ax, ay = base["x"], base["y"]
-        if layer.get("_xy"):
-            ax, ay = layer["_xy"]
-        elif fit:
-            ax, ay = ax + (W - scaled.width) // 2, ay + (H - scaled.height) // 2
-        fade = float(layer.get("fade", 0.3))
-        alpha = min(1, (t - s) / fade) * (1 - min(1, max(0, (t - max(s, e - fade)) / fade))) if fade > 0 else 1
-        img.paste(scaled, (ax, ay), Image.new("L", scaled.size, round(alpha * 255)))
+        frame = _video_layer_sprite(cfg, layer, t - s)
+        if frame is not None:
+            item = video_layer_item(cfg, layer, frame, _item_tracks(layer))
+            draw_item(img, item, video_layer_state(item, t, float(layer.get("fade", 0.3))))
+
+
+def _is_t3_side_layer(cfg, layer):
+    return cfg["template_id"] == 3 and str(layer.get("place") or "").strip().lower() == "side"
 
 
 def render_still(cfg, out_png, t=0.5):
