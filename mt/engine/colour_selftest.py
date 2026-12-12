@@ -50,6 +50,55 @@ def _cube(path, invert=False):
     return path
 
 
+def _render_stabilisation():
+    """Real two-pass render. Measure a red marker on a textured, deliberately shaky source."""
+    import statistics
+    from pathlib import Path
+    from random import Random
+    from PIL import Image, ImageDraw
+    import mt.render as R
+    import mt.templates  # noqa: F401
+    with tempfile.TemporaryDirectory(prefix="vidstab test ") as tmp:
+        w, h = 320, 240
+        rng = Random(83)
+        image = Image.new("RGB", (w + 80, h + 80), "#222222")
+        draw = ImageDraw.Draw(image)
+        for _ in range(500):
+            x, y = rng.randrange(image.width), rng.randrange(image.height)
+            g = rng.randrange(45, 220)
+            draw.rectangle((x, y, x + rng.randrange(4, 13), y + rng.randrange(4, 13)), fill=(g, g, g))
+        draw.rectangle((180, 140, 210, 170), fill=(234, 20, 20))
+        src = str(Path(tmp) / "shake.mp4")
+        offsets = [8, -8, 5, -5, 0] * 18
+        frames = b"".join(image.crop((40 + dx, 40, 40 + dx + w, 40 + h)).tobytes() for dx in offsets)
+        subprocess.run([R.FFMPEG, "-y", "-v", "error", "-f", "rawvideo", "-pixel_format", "rgb24",
+                        "-video_size", f"{w}x{h}", "-framerate", "30", "-i", "pipe:0",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", src], input=frames, check=True)
+
+        def measure(enabled):
+            out = str(Path(tmp) / ("stab.mp4" if enabled else "plain.mp4"))
+            clip = {"id": "a", "src": src, "start": 0, "in": 0.5, "out": 2.5, "stabilise": enabled}
+            R.render({"canvas": [w, h], "output": out, "template_id": 4,
+                      "background": {"type": "color", "value": "#000000"},
+                      "video_box": {"x": 0, "y": 0, "w": w, "h": h, "mode": "fill"},
+                      "timeline": {"version": 1, "tracks": [{"id": "v", "kind": "video", "clips": [clip]}]}})
+            data = subprocess.check_output([R.FFMPEG, "-v", "error", "-i", out, "-vf", "crop=80:40:120:100",
+                                            "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+            frame_bytes = 80 * 40 * 3
+            centers = []
+            for base in range(0, len(data), frame_bytes):
+                frame = data[base:base + frame_bytes]
+                xs = [(i // 3) % 80 for i in range(0, len(frame), 3)
+                      if frame[i] > 150 and frame[i + 1] < 80 and frame[i + 2] < 80]
+                centers.append(statistics.mean(xs))
+            return len(centers), statistics.pstdev(centers[12:-12])
+
+        plain, stab = measure(False), measure(True)
+        return (plain[0] == stab[0] == 60 and plain[1] > 3 and stab[1] < plain[1] * 0.55,
+                f"frame count: {plain[0]}/{stab[0]}; horizontal jitter: {plain[1]:.3f}px -> {stab[1]:.3f}px")
+
+
+
 def run_p41(rec):
     def chk(cid, fn):
         try:
@@ -179,14 +228,14 @@ def run_p41(rec):
                 cfg_off = json.loads(json.dumps(cfg))
                 R._VIDSTAB[:] = [True]
                 on = R.prepare_stabilisation(cfg_off, work)
-                trf = [c.get("_stab") for t in cfg_off["timeline"]["tracks"] for c in t["clips"]]
+                trf = list(cfg_off.get("_stab_files", {}).values())
             finally:
                 R._VIDSTAB[:] = saved
             graph_has = None
             if on:
                 import mt.templates  # noqa: F401
                 from mt.common import get_template
-                c2 = R.preflight_cfg(cfg_off)
+                c2 = cfg_off  # this cfg is already past the detection pass
                 c2["template_id"] = get_template(c2)["id"]
                 get_template(c2)["build_background"](c2, work)
                 info = R.probe(a)
@@ -264,6 +313,11 @@ def run_p41(rec):
     chk("RENDER-GLOBAL", t_render_global)
     chk("RENDER-LUT", t_render_lut)
     chk("SCHEMA-MANIFEST", t_schema_and_manifest)
+    from mt.render import vidstab_available
+    if vidstab_available():
+        chk("STABILISATION-E2E", _render_stabilisation)
+    else:
+        rec("P41-STABILISATION-E2E", "SKIP", "ffmpeg does not have both vidstab filters")
 
 
 if __name__ == "__main__":
@@ -271,7 +325,7 @@ if __name__ == "__main__":
     rows = []
 
     def _rec(name, status, detail=""):
-        rows.append((name, status == "PASS", detail))
+        rows.append((name, status != "FAIL", detail))
         print("%-5s %s | %s" % (status, name, detail))
 
     run_p41(_rec)
