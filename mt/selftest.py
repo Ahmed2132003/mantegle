@@ -4590,3 +4590,9 @@ def _check_p31_reframe(rec, quiet, feed, A, tmp):
 def _check_p32_zoom(rec, quiet, feed, A, tmp):
     from mt.engine.zoom_selftest import run_p32
     run_p32(rec)
+
+
+@selftest_check("P33: audio chain (graph snapshots, ducking, loudnorm, automation, unchanged when off)")
+def _check_p33_audio(rec, quiet, feed, A, tmp):
+    from mt.engine.audio_selftest import run_p33
+    run_p33(rec, A, tmp)

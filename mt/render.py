@@ -475,8 +475,28 @@ def build_ffmpeg_cmd(cfg, info, duration, out_path, preview, overlay_path):
         if _pf:
             fc += f";[out]{_pf},format=yuv420p[outx]"
             _lab = "[outx]"
+    _ag = None                                  # P33: cfg["audio"] chain; None (the default) = the command below is unchanged
+    if isinstance(cfg.get("audio"), dict) and cfg["audio"].get("on"):
+        try:
+            from mt.audio_graph import build_audio_graph
+            _ag = build_audio_graph(cfg, info, voice=(f"[{ea}]" if ea else ("1:a:0" if info["audio"] else None)),
+                                    first_index=sum(1 for _x in cmd if _x == "-i"), duration=float(duration))
+        except Exception:
+            _ag = None
+    if _ag is not None:
+        for _p in _ag["inputs"]:
+            cmd += ["-i", _p]
+        if _ag["filter"]:
+            fc = fc + ";" + _ag["filter"]
     cmd += ["-filter_complex", fc, "-map", _lab]
-    if info["audio"]:
+    if _ag is not None:
+        cmd += ["-map", _ag["label"]]
+        if _ex:
+            from mt.engine.export import audio_args
+            cmd += audio_args(_ex)
+        else:
+            cmd += _ag["post"]
+    elif info["audio"]:
         amap = f"[{ea}]" if ea else "1:a:0"
         if _ex:
             from mt.engine.export import audio_args

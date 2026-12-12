@@ -41,6 +41,19 @@
           }
         }
       }
+    },
+    "audio": {"type": ["object", "null"], "description": "Audio chain (P33, optional, absent/null = off and the ffmpeg command is unchanged): loudnorm, denoise, voice preset, music bed with ducking, volume automation and sfx on events. See mt/audio_graph.py.",
+      "additionalProperties": true,
+      "properties": {
+        "on": {"type": "boolean"},
+        "loudnorm": {"type": ["object", "null"]},
+        "denoise": {"type": ["object", "null"]},
+        "voice": {"type": ["object", "null"]},
+        "music": {"type": ["object", "null"]},
+        "automation": {"type": ["array", "null"], "items": {"type": "object"}},
+        "sfx": {"type": ["object", "null"]},
+        "output": {"type": ["object", "null"]}
+      }
     }
   }
 }
