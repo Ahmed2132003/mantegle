@@ -10,7 +10,7 @@ import { installAppMenu } from './menu';
 import { parseCleanupItems } from './project/cacheCleanup';
 import { ProjectError } from './project/format';
 import { sidecarMigrator } from './project/migrate';
-import { ProjectService } from './project/service';
+import { atomicWriteFile, ProjectService } from './project/service';
 import { writeTextFile } from './project/textFile';
 import { QueueError, RenderQueue } from './queue/RenderQueue';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
@@ -95,6 +95,26 @@ async function runProject(
         filters: [{ name: 'Lookup tables', extensions: [...LUT_EXTENSIONS] }],
       });
       return r.canceled || !r.filePaths[0] ? null : service.importLut(folder, r.filePaths[0]);
+    }
+    case 'importBroll': {
+      const folder = str(p['folder']);
+      const path = str(p['path']);
+      if (!folder || !path) throw new ProjectError('WRITE_FAILED', 'the project folder and b-roll file are required');
+      return service.importBroll(folder, path);
+    }
+    case 'saveBrollAttribution': {
+      const folder = str(p['folder']);
+      const text = p['text'];
+      const format = p['format'];
+      if (!folder || folder !== service.currentFolder) throw new ProjectError('NO_PROJECT', 'no matching project is open');
+      if ((format !== 'csv' && format !== 'md') || typeof text !== 'string' || Buffer.byteLength(text) > 5 * 1024 * 1024) {
+        throw new ProjectError('WRITE_FAILED', 'invalid b-roll attribution');
+      }
+      const r = await dialog.showSaveDialog({ defaultPath: join(folder, 'exports', `broll-attribution.${format}`),
+        filters: [{ name: 'B-roll attribution', extensions: [format] }] });
+      if (r.canceled || !r.filePath || folder !== service.currentFolder) return null;
+      await atomicWriteFile(r.filePath, text);
+      return { path: r.filePath };
     }
     case 'pickMedia': {
       const r = await dialog.showOpenDialog({

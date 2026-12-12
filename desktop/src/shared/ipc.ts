@@ -354,6 +354,8 @@ export interface ProjectMethods {
   /** Native multi-file dialog; null = cancelled. */
   pickMedia: { params: void; result: string[] | null };
   importLut: { params: { folder: string }; result: { path: string } | null };
+  importBroll: { params: { folder: string; path: string }; result: { path: string } };
+  saveBrollAttribution: { params: { folder: string; format: 'csv' | 'md'; text: string }; result: { path: string } | null };
   importMedia: {
     params: { project: ProjectData; paths: string[]; mode: ImportMode };
     result: ImportResult;
@@ -381,6 +383,8 @@ export const PROJECT_METHODS = [
   'relink',
   'pickMedia',
   'importLut',
+  'importBroll',
+  'saveBrollAttribution',
   'importMedia',
   'cleanupCache',
   'writeRecovery',

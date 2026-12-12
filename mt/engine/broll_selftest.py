@@ -190,6 +190,16 @@ def run_p35(rec):
     chk("PEXELS-CACHE", pexels_search_and_cache)
     chk("PEXELS-RATE", pexels_rate_limit)
     chk("DOWNLOAD", download_and_attribution)
+    def local_copy():
+        with tempfile.TemporaryDirectory(prefix="p44i_") as root:
+            src = os.path.join(root, "shoot #1.mp4")
+            with open(src, "wb") as f:
+                f.write(b"local-footage")
+            result = B.download_broll(B.candidate("1", src, src, "local", 2.0, "local", "Local"), root)
+            os.remove(src)
+            with open(result["file"], "rb") as f:
+                return f.read() == b"local-footage", "the cached footage survives removing the original"
+    chk("LOCAL-COPY", local_copy)
     chk("LICENSE", candidate_needs_license)
 
 

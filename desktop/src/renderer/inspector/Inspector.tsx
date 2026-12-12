@@ -1,3 +1,4 @@
+import { resolveProjectBroll } from '../../shared/projectBroll';
 import { resolveProjectLuts } from '../../shared/projectLuts';
 // Inspector (P44): the panels for a selected clip (transitions, speed, colour) or a selected item (keyframes), plus the
 // preview banner that says whether the live preview shows the edit and offers an accurate frame from the engine.
@@ -322,7 +323,7 @@ export function InspectorConnected() {
     (time: number) => {
       const cacheDir = folder ? `${folder}/cache` : '';
       if (!job || cacheDir === '') return;
-      void requester.current?.request(resolveProjectLuts(job, folder), time, cacheDir);
+      void requester.current?.request(resolveProjectBroll(resolveProjectLuts(job, folder), folder), time, cacheDir);
     },
     [job, folder],
   );

@@ -30,6 +30,9 @@ import json
 import os
 import re
 import time
+import shutil
+import tempfile
+import hashlib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -325,6 +328,20 @@ def suggest_broll(cues, provider, per_cue=3, max_terms=3, query_from="keywords")
     return out
 
 
+def _check_pexels_url(url):
+    parsed = urllib.parse.urlsplit(url)
+    hostname = parsed.hostname or ""
+    if (parsed.scheme != "https" or not (hostname == "pexels.com" or hostname.endswith(".pexels.com"))
+            or parsed.username is not None or parsed.port not in (None, 443)):
+        raise BrollError("BAD_CANDIDATE", "remote b-roll must come from HTTPS on Pexels")
+
+
+class _PexelsRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _check_pexels_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def download_broll(cand, cache_dir, fetch=None, now=None):
     """Save a candidate under <cache_dir>/broll/ and record its attribution. -> {file, record}.
 
@@ -334,15 +351,40 @@ def download_broll(cand, cache_dir, fetch=None, now=None):
     root = os.path.join(str(cache_dir), "broll")
     os.makedirs(root, exist_ok=True)
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", "%s_%s" % (cand.get("source") or "broll", cand.get("id") or "clip"))
-    ext = os.path.splitext(urllib.parse.urlparse(cand["preview_url"]).path)[1] or ".mp4"
-    dest = os.path.join(root, name + ext)
-    if not os.path.isfile(dest):
-        if fetch is not None:
-            fetch(cand["preview_url"], dest)
-        else:
-            req = urllib.request.Request(cand["preview_url"], headers={"User-Agent": "mantegle/1"})
-            with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as f:
-                f.write(resp.read())
+    url = str(cand["preview_url"])
+    local = cand.get("source") == "local"
+    ext = os.path.splitext(url if local else urllib.parse.urlparse(url).path)[1].lower() or ".mp4"
+    if ext not in (".mp4", ".mov", ".webm", ".m4v", ".jpg", ".jpeg", ".png"):
+        raise BrollError("BAD_CANDIDATE", "unsupported b-roll media type")
+    key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    dest = os.path.join(root, name[:96] + "_" + key + ext)
+    if not os.path.isfile(dest) or os.path.getsize(dest) == 0:
+        fd, tmp = tempfile.mkstemp(dir=root, suffix=".part")
+        os.close(fd)
+        try:
+            if fetch is not None:
+                fetch(url, tmp)
+            elif local:
+                if not os.path.isfile(url):
+                    raise BrollError("BAD_CANDIDATE", "the original b-roll file is missing")
+                shutil.copyfile(url, tmp)
+            else:
+                opener = urllib.request.build_opener(_PexelsRedirect())
+                _check_pexels_url(url)
+                req = urllib.request.Request(url, headers={"User-Agent": "mantegle/1"})
+                with opener.open(req, timeout=60) as resp, open(tmp, "wb") as f:
+                    remaining = 512 * 1024 * 1024
+                    while chunk := resp.read(1024 * 1024):
+                        remaining -= len(chunk)
+                        if remaining < 0:
+                            raise BrollError("DOWNLOAD_FAILED", "b-roll file is larger than 512 MB")
+                        f.write(chunk)
+            if os.path.getsize(tmp) == 0:
+                raise BrollError("DOWNLOAD_FAILED", "b-roll file is empty")
+            os.replace(tmp, dest)
+        finally:
+            if os.path.isfile(tmp):
+                os.unlink(tmp)
     record = {"file": os.path.relpath(dest, root), "id": str(cand.get("id", "")), "source": cand.get("source", ""),
               "license": cand.get("license", ""), "credit": cand.get("credit", ""), "url": cand["preview_url"],
               "downloaded_at": float((now or time.time)())}

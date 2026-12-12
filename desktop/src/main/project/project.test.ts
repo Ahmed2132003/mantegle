@@ -214,3 +214,19 @@ test('managed clip and film LUTs survive Save As without the original files', as
   expect(resolved.timeline.tracks[0].clips[1].colour.lut).toBe('external.cube');
   expect(result.project.job).toEqual(job);
 });
+
+test('a managed b-roll asset survives loss of its cache entry and is copied by Save As', async () => {
+  const { resolveProjectBroll } = await import('../../shared/projectBroll');
+  const service = svc();
+  const { folder } = await service.create(join(root, 'source'), sample());
+  await mkdir(join(folder, 'cache', 'broll'));
+  const cached = join(folder, 'cache', 'broll', 'download.mp4');
+  await writeFile(cached, 'footage');
+  const { path } = await service.importBroll(folder, cached);
+  await rm(cached);
+  const job = { t4: { broll: { media: path } } };
+  const result = await service.saveAs({ ...sample(), job }, join(root, 'copy'));
+  await rm(folder, { recursive: true });
+  const resolved = resolveProjectBroll(result.project.job, result.folder) as typeof job;
+  expect(await readFile(resolved.t4.broll.media, 'utf8')).toBe('footage');
+});

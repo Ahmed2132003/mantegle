@@ -327,6 +327,8 @@ const en = {
     modelMissing: 'The model is not installed. Go back and choose it again to download it.',
   },
   broll: {
+    unsupportedTemplate: 'B-roll insertion is available in the Lime, Editorial and Overlay Studio templates.',
+    savedAttribution: 'Attribution saved to {{path}}',
     title: 'B-roll',
     suggest: 'Suggest b-roll',
     running: 'Searching…',
@@ -716,6 +718,8 @@ const ar = {
     modelMissing: 'النموذج غير مثبّت. ارجع واختره مرة أخرى لتنزيله.',
   },
   broll: {
+    unsupportedTemplate: 'إضافة المقاطع المساندة متاحة في قوالب لايم وإديتوريال وأوفرلاي ستوديو.',
+    savedAttribution: 'تم حفظ بيانات المصدر في {{path}}',
     title: 'لقطات B-roll',
     suggest: 'اقترح لقطات',
     running: 'بيبحث…',

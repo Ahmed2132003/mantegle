@@ -29,7 +29,7 @@ import {
 } from './format';
 import { cleanupCacheFiles } from './cacheCleanup';
 import { importMediaFiles } from './mediaImport';
-import { copyLut, copyManagedLuts } from './lutImport';
+import { copyBroll, copyLut, copyManagedAssets } from './assetImport';
 
 type Obj = Record<string, unknown>;
 
@@ -411,7 +411,7 @@ export class ProjectService {
       };
       if (this.folder && this.folder !== to) {
         await mkdir(to, { recursive: true });
-        await copyManagedLuts(p.job, this.folder, to);
+        await copyManagedAssets(p.job, this.folder, to);
       }
       await this.write(to, next);
       this.folder = to;
@@ -426,6 +426,15 @@ export class ProjectService {
         throw new ProjectError('NO_PROJECT', 'the project changed during LUT import');
       }
       return copyLut(this.folder, path);
+    });
+  }
+
+  importBroll(expectedFolder: string, path: string): Promise<{ path: string }> {
+    return this.enqueue(async () => {
+      if (this.folder === null || this.folder !== expectedFolder) {
+        throw new ProjectError('NO_PROJECT', 'the project changed during b-roll import');
+      }
+      return copyBroll(this.folder, path);
     });
   }
 

@@ -1,3 +1,4 @@
+import { resolveProjectBroll } from '../../shared/projectBroll';
 import { resolveProjectLuts } from '../../shared/projectLuts';
 // Live preview: the proxy <video> is the clock and the texture of the compositor's video layer.
 // The canvas on top draws every layer in engine order; an engine still can be shown over it.
@@ -177,7 +178,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
     const load = async (): Promise<void> => {
       const rpc = (deps.current.rpc ?? defaultRpc)();
       if (!rpc) throw new Error('the engine RPC is not available');
-      const engineJob = resolveProjectLuts(videoSource ? { ...job, video: videoSource } : job, folder);
+      const engineJob = resolveProjectBroll(resolveProjectLuts(videoSource ? { ...job, video: videoSource } : job, folder), folder);
       const out = await rpc.invoke('export_timeline', { job: engineJob, ...cacheParam(cacheDir) });
       if (!alive) return;
       if (!out.ok) throw new Error(out.error.message);

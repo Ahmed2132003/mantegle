@@ -1,3 +1,4 @@
+import { mapProjectBroll } from '../../shared/projectBroll';
 // B-roll panel model (P36): suggestions from the engine, insertion into the job, attribution export, offline state.
 // Pure: no React, no RPC. Insertion is expressed as the job value to write, so the panel does it in one undoable edit.
 type Obj = Record<string, unknown>;
@@ -99,6 +100,13 @@ export function insertAsCard(job: Obj, cand: BrollCandidate, o: InsertOptions): 
     const list = Array.isArray(cards['cards']) ? (cards['cards'] as unknown[]) : [];
     return { ...job, t4: { ...t4, cards: { ...cards, on: true, cards: [...list, entry] } } };
   }
+  const template = Number(job.template_id);
+  if (template === 2 || template === 3) {
+    const key = `t${template}`;
+    const config = obj(job[key]);
+    const list = Array.isArray(config.cards) ? config.cards : [];
+    return { ...job, [key]: { ...config, cards: [...list, entry], cards_on: true } };
+  }
   const list = Array.isArray(job['cards']) ? (job['cards'] as unknown[]) : [];
   return { ...job, cards: [...list, entry], cards_on: true };
 }
@@ -134,7 +142,10 @@ export function attributionOf(cand: BrollCandidate, file = ''): AttributionRecor
 
 /** CSV export (RFC 4180 quoting), header included, stable column order. */
 export function attributionCsv(records: readonly AttributionRecord[]): string {
-  const esc = (v: string): string => (/[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+  const esc = (value: string): string => {
+    const v = /^[\t\r\n ]*[=+@-]/.test(value) ? "'" + value : value;
+    return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  };
   const head = ['file', 'id', 'source', 'license', 'credit', 'url'];
   const rows = records.map((r) => [r.file, r.id, r.source, r.license, r.credit, r.url].map(esc).join(','));
   return [head.join(','), ...rows].join('\n') + '\n';
@@ -195,4 +206,16 @@ export function formatTime(t: number): string {
   const s = Math.max(0, t);
   const m = Math.floor(s / 60);
   return `${m}:${(s - m * 60).toFixed(2).padStart(5, '0')}`;
+}
+
+export function projectAttribution(job: Obj | null): AttributionRecord[] {
+  if (!job || !Array.isArray(job.broll_attribution)) return [];
+  const used = new Set<string>();
+  mapProjectBroll(job, (path) => { used.add(path); return path; });
+  return job.broll_attribution.flatMap((row: unknown) => {
+    const r = obj(row);
+    return typeof r.file === 'string' && used.has(r.file)
+      && ['id', 'source', 'license', 'credit', 'url'].every((k) => typeof r[k] === 'string')
+      ? [r as unknown as AttributionRecord] : [];
+  });
 }

@@ -16,10 +16,11 @@ import {
   offlineReason,
   parseSuggestions,
   providerFor,
+  projectAttribution,
   readPexelsKey,
   writePexelsKey,
 } from './brollModel';
-import type { AttributionRecord, BrollCandidate, BrollSuggestion, ProviderSpec } from './brollModel';
+import type { BrollCandidate, BrollSuggestion, ProviderSpec } from './brollModel';
 
 export const BROLL_PANEL_KEY = 'mantegle.broll';
 
@@ -67,14 +68,22 @@ export function BrollPanel(props: BrollPanelProps = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ row: number; cand: number } | null>(null);
-  const [inserted, setInserted] = useState<AttributionRecord[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [savedPath, setSavedPath] = useState<string | null>(null);
+  const inserted = projectAttribution(job);
+  useEffect(() => {
+    setRows(null);
+    setSelected(null);
+    setSavedPath(null);
+  }, [project?.folder]);
 
   const rpc = useMemo(() => (props.rpc ? props.rpc() : window.mantegle?.rpc), [props]);
   const spec: ProviderSpec | null = providerFor(key, localRoot.trim() === '' ? null : localRoot.trim());
   const offline = offlineReason(spec, rpc !== undefined);
 
   const words = wordsPathOf(job);
-  const kind = job ? defaultInsert(job as Record<string, unknown>) : 'card';
+  const kind = job ? defaultInsert(job) : 'card';
+  const canInsert = [2, 3, 5].includes(Number(job?.template_id));
 
   useEffect(() => {
     writePexelsKey(key);
@@ -102,32 +111,60 @@ export function BrollPanel(props: BrollPanelProps = {}) {
         setError(out.error.code === 'NO_API_KEY' ? t('broll.offline.noKey') : out.error.message);
         return;
       }
+      if (!props.project && projectStore.getState().folder !== project?.folder) return;
+      setSelected(null);
       setRows(parseSuggestions(out.result));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
-  }, [io, rpc, spec, t, words]);
+  }, [io, project?.folder, props.project, rpc, spec, t, words]);
 
-  const insert = (row: BrollSuggestion, cand: BrollCandidate): void => {
-    if (!edit) return;
-    const hold = Math.min(3, Math.max(1, row.end - row.start));
-    edit((draft) => {
-      const next = insertCandidate(draft.job as Record<string, unknown>, cand,
-                                   { start: row.start, hold, slot: 1 }, kind);
-      draft.job = next as typeof draft.job;
-    });
-    setInserted((prev) => [...prev.filter((r) => r.id !== cand.id), attributionOf(cand)]);
+  const insert = async (row: BrollSuggestion, cand: BrollCandidate): Promise<void> => {
+    const folder = project?.folder;
+    const api = window.mantegleProject;
+    if (busy || !canInsert || !folder || !api || !rpc || !edit) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const downloaded = await rpc.invoke('download_broll', { candidate: { ...cand }, cache_dir: `${folder}/cache` });
+      if (!downloaded.ok) throw new Error(downloaded.error.message);
+      const copied = await api.invoke('importBroll', { folder, path: downloaded.result.file });
+      if (!copied.ok) throw new Error(copied.error.message);
+      if (!props.project && projectStore.getState().folder !== folder) return;
+      const path = copied.result.path;
+      const hold = Math.min(3, Math.max(1, row.end - row.start));
+      edit((draft) => {
+        const next = insertCandidate(draft.job, { ...cand, preview_url: path }, { start: row.start, hold, slot: 1 }, kind);
+        next.broll_attribution = [...projectAttribution(next), attributionOf(cand, path)];
+        // Reapply the active assets filter after appending the current record.
+        draft.job = { ...next, broll_attribution: projectAttribution(next) };
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const exportAttribution = (): void => {
-    const text = attributionCsv(inserted);
-    props.onExportAttribution?.('broll-attribution.csv', text);
-  };
-
-  const exportMarkdown = (): void => {
-    props.onExportAttribution?.('broll-attribution.md', attributionMarkdown(inserted));
+  const exportAttribution = async (format: 'csv' | 'md'): Promise<void> => {
+    const text = format === 'csv' ? attributionCsv(inserted) : attributionMarkdown(inserted);
+    if (props.onExportAttribution) {
+      props.onExportAttribution(`broll-attribution.${format}`, text);
+      return;
+    }
+    if (!project?.folder || !window.mantegleProject) return;
+    setSaving(true);
+    setSavedPath(null);
+    setError(null);
+    try {
+      const out = await window.mantegleProject.invoke('saveBrollAttribution', { folder: project.folder, format, text });
+      if (!out.ok) throw new Error(out.error.message);
+      if (out.result) setSavedPath(out.result.path);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally { setSaving(false); }
   };
 
   return (
@@ -138,10 +175,10 @@ export function BrollPanel(props: BrollPanelProps = {}) {
         <button type="button" data-testid="broll-suggest" onClick={() => void suggest()} disabled={busy || offline !== null}>
           {busy ? t('broll.running') : t('broll.suggest')}
         </button>
-        <button type="button" data-testid="broll-export-csv" onClick={exportAttribution} disabled={inserted.length === 0}>
+        <button type="button" data-testid="broll-export-csv" onClick={() => void exportAttribution('csv')} disabled={saving || inserted.length === 0}>
           {t('broll.exportCsv')}
         </button>
-        <button type="button" data-testid="broll-export-md" onClick={exportMarkdown} disabled={inserted.length === 0}>
+        <button type="button" data-testid="broll-export-md" onClick={() => void exportAttribution('md')} disabled={saving || inserted.length === 0}>
           {t('broll.exportMd')}
         </button>
       </header>
@@ -176,6 +213,8 @@ export function BrollPanel(props: BrollPanelProps = {}) {
         </p>
       )}
 
+      {rows && rows.length > 0 && !canInsert && <p role="status">{t('broll.unsupportedTemplate')}</p>}
+
       {rows !== null && rows.length === 0 && <p style={{ fontSize: 12 }}>{t('broll.empty')}</p>}
 
       {rows !== null && rows.length > 0 && (
@@ -198,7 +237,7 @@ export function BrollPanel(props: BrollPanelProps = {}) {
                       {cand.credit || cand.id}
                     </button>{' '}
                     <span data-testid={`broll-license-${i}-${j}`}>{cand.license}</span>{' '}
-                    <button type="button" data-testid={`broll-insert-${i}-${j}`} onClick={() => insert(row, cand)}>
+                    <button type="button" data-testid={`broll-insert-${i}-${j}`} onClick={() => void insert(row, cand)} disabled={busy || !canInsert || !project?.folder || !window.mantegleProject}>
                       {t(kind === 'broll' ? 'broll.insertBroll' : 'broll.insertCard')}
                     </button>
                   </span>
@@ -218,6 +257,8 @@ export function BrollPanel(props: BrollPanelProps = {}) {
           />
         </div>
       )}
+
+      {savedPath && <p role="status">{t('broll.savedAttribution', { path: savedPath })}</p>}
 
       {inserted.length > 0 && (
         <p data-testid="broll-inserted" style={{ fontSize: 11, opacity: 0.85 }}>

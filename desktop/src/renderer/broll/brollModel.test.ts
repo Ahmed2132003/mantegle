@@ -11,6 +11,7 @@ import {
   offlineReason,
   parseSuggestions,
   providerFor,
+  projectAttribution,
 } from './brollModel';
 import type { BrollCandidate } from './brollModel';
 
@@ -52,13 +53,14 @@ describe('insertion', () => {
     expect(broll['angle']).toBe(30);
   });
 
-  it('a card appends to job.cards on T2/T3 and turns cards on', () => {
-    const job = insertAsCard({ template_id: 3, cards: [{ media: 'a.png', start: 0, hold: 1, slot: 1 }] }, CAND,
+  it('a card appends to its template namespace on T2/T3 and turns cards on', () => {
+    const job = insertAsCard({ template_id: 3, t3: { cards: [{ media: 'a.png', start: 0, hold: 1, slot: 1 }] } }, CAND,
                              { start: 4, hold: 2, slot: 2 });
-    const cards = job['cards'] as Record<string, unknown>[];
+    const t3 = job.t3 as Record<string, unknown>;
+    const cards = t3.cards as Record<string, unknown>[];
     expect(cards).toHaveLength(2);
     expect(cards[1]).toMatchObject({ media: 'https://cdn/111.mp4', start: 4, hold: 2, slot: 2, label: 'Ali' });
-    expect(job['cards_on']).toBe(true);
+    expect(t3.cards_on).toBe(true);
   });
 
   it('a card on T4 goes into t4.cards.cards', () => {
@@ -105,4 +107,13 @@ describe('provider and offline state', () => {
     expect(offlineReason({ kind: 'local', root: '/b' }, false)).toBe('engineDown');
     expect(offlineReason({ kind: 'local', root: '/b' }, true)).toBeNull();
   });
+});
+
+
+it('b-roll attribution follows the actual project asset references', () => {
+  const file = 'broll/00000000-0000-4000-8000-000000000000.mp4';
+  const r = attributionOf(CAND, file);
+  const inserted = insertAsCard({ template_id: 2 }, { ...CAND, preview_url: file }, { start: 1, hold: 2 });
+  expect(projectAttribution({ ...inserted, broll_attribution: [r] })).toEqual([r]);
+  expect(projectAttribution({ ...inserted, t2: {}, broll_attribution: [r] })).toEqual([]);
 });

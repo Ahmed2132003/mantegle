@@ -598,7 +598,12 @@ def _download_broll(srv, p):
     cand = p.get("candidate")
     if not isinstance(cand, dict):
         raise _err("INVALID_ARGUMENT", "'candidate' must be a candidate object", {"param": "candidate"})
-    out = B.download_broll(cand, srv.cache_dir(p))
+    try:
+        out = B.download_broll(cand, srv.cache_dir(p))
+    except B.BrollError as e:
+        raise _err(e.code, str(e)) from e
+    except (OSError, ValueError) as e:
+        raise _err("DOWNLOAD_FAILED", "b-roll could not be downloaded or copied") from e
     return {"file": out["file"], "record": out["record"]}
 
 
