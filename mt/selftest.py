@@ -4574,6 +4574,12 @@ def _check_p27_edl(rec, quiet, feed, A, tmp):
     from mt.engine.edl_selftest import run_p27
     run_p27(rec)
 
+@selftest_check("P40: clip speed, speed ramps, freeze frames and reverse (duration math, atempo chains, ramp segmentation)")
+def _check_p40_speed(rec, quiet, feed, A, tmp):
+    from mt.engine.speed_selftest import run_p40
+    run_p40(rec)
+
+
 @selftest_check("P39: clip transitions (xfade/acrossfade, composed offsets, clamping, catalogue + schema, fade and wipe renders)")
 def _check_p39_transitions(rec, quiet, feed, A, tmp):
     from mt.engine.transitions_selftest import run_p39

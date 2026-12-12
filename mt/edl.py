@@ -272,6 +272,36 @@ def snap_to_frames(edl, fps, src_duration=None):
 
 
 # ---------------------------------------------------------------------------------------------------------- remap helpers
+def edl_from_timeline(timeline, track_id=None):
+    """P40: the Edl of one timeline track (the first video track by default), so the P27 timing remap (remap_cues,
+    remap_triggers, remap_items) works on a timeline as it does on cfg["edl"]. Every clip contributes one segment per piece -
+    a ramp's keyframe spans each at their own speed - so edl.out_duration is the track's composed length.
+    An Edl is a view of ONE source, so a track whose clips come from more than one file raises MULTI_SOURCE: use the composed
+    layout (mt.timeline.composed_layout) for those. A freeze holds one frame and a reversed clip plays its range backwards;
+    neither has an EDL equivalent, so both contribute nothing here."""
+    from mt.timeline import clip_pieces, composed_layout
+    tracks = timeline.get("tracks", [])
+    if track_id is None:
+        track_id = next((t["id"] for t in tracks if t["kind"] == "video"), tracks[0]["id"] if tracks else None)
+    if track_id is None:
+        return Edl([])
+    track = next((t for t in tracks if t["id"] == track_id), None)
+    if track is None:
+        raise EdlError([("", "NOT_FOUND", "no track with id %r" % track_id)])
+    srcs = {c["src"] for c in track["clips"]}
+    if len(srcs) > 1:
+        raise EdlError([("", "MULTI_SOURCE", "the track uses %d sources; an EDL is a view of one" % len(srcs))])
+    segs = []
+    for item in composed_layout(track)["clips"]:
+        for p in clip_pieces(item["clip"]):
+            if p.get("freeze"):
+                continue
+            if p.get("reverse"):
+                continue                      # an Edl plays forward; a reversed range cannot be expressed
+            segs.append({"src_in": p["in"], "src_out": p["out"], "speed": p["speed"]})
+    return Edl(segs)
+
+
 def remap_cues(edl, cues):
     """Cues [(start, end, text, ...)] (tuples / lists; dicts with 'start' / 'end' also work) -> remapped list in the same order.
     Each cue goes through map_span (trim-and-join, never split); cues with no retained part disappear; everything after the

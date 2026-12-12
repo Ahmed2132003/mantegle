@@ -133,11 +133,6 @@ def preflight_cfg(cfg, need_video=True):
             _tl = _TL.normalise(cfg["timeline"])
         except _TL.TimelineError as e:
             raise ValueError(f"the timeline is not valid: {e}")
-        for _t in _tl["tracks"]:                     # speed is P39: a clip that asks for it stops here instead of rendering wrong
-            for _c in _t["clips"]:
-                if abs(float(_c.get("speed", 1.0)) - 1.0) > 1e-9:
-                    raise ValueError(f"clip '{_c['id']}' asks for speed {_c['speed']} - clip speed is not supported yet "
-                                     f"(P39), set it to 1 or wait for that part")
         kept = []
         for _t in _tl["tracks"]:
             _c = [c for c in _t["clips"] if os.path.isfile(str(c["src"]))]
@@ -333,18 +328,22 @@ def render_timeline(cfg, duration=None):
 
 
 def _is_legacy_timeline(tl, cfg, duration=None):
-    """One video track, one clip, at 0 from source 0 at speed 1, on cfg["video"], covering the whole source: the legacy path
-    already renders exactly that, so the timeline is not used."""
+    """One video track, one clip, at 0 from source 0 at speed 1, on cfg["video"], covering the whole source, with no ramp,
+    freeze, reverse or transition: the legacy path already renders exactly that, so the timeline is not used. The source length
+    has to be known for this (a clip that stops early is NOT the legacy job), so without it the timeline is used."""
+    if duration is None:
+        return False
     if len(tl["tracks"]) != 1 or tl["tracks"][0]["kind"] != "video" or len(tl["tracks"][0]["clips"]) != 1:
         return False
     c = tl["tracks"][0]["clips"][0]
-    if abs(float(c["start"])) > 1e-9 or abs(float(c["in"])) > 1e-9 or abs(float(c.get("speed", 1.0)) - 1.0) > 1e-9:
+    if (abs(float(c["start"])) > 1e-9 or abs(float(c["in"])) > 1e-9 or abs(float(c.get("speed", 1.0)) - 1.0) > 1e-9
+            or c.get("ramp") or c.get("freeze") or c.get("reverse") or c.get("transitions")):
         return False
     if not cfg.get("video"):
         return False
     if os.path.normcase(os.path.abspath(str(c["src"]))) != os.path.normcase(os.path.abspath(str(cfg["video"]))):
         return False
-    return duration is None or float(c["out"]) >= float(duration) - 1e-3
+    return float(c["out"]) >= float(duration) - 1e-3
 
 
 def _timeline_probe_src(tl, cfg=None):
@@ -446,6 +445,78 @@ def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration):
     return ";".join(frag), vlab, "tla"
 
 
+def atempo_chain(speed):
+    """P40: the atempo factors that realise one clip speed. atempo itself is only reliable in 0.5..2.0, so a speed outside
+    that range is split into a product of factors inside it (0.25x -> 0.5, 0.5; 4x -> 2, 2; 1.5x -> 1.5)."""
+    s = float(speed)
+    out = []
+    while s > 2.0 + 1e-9:
+        out.append(2.0)
+        s /= 2.0
+    while s < 0.5 - 1e-9:
+        out.append(0.5)
+        s /= 0.5
+    out.append(round(s, 9))
+    return out
+
+
+def _clip_video(tag, clip, track, idx, fps_s, scale, fmt):
+    """P40: one clip as a chain of its pieces (ramp keyframes, a freeze, or the plain range), with speed and reverse applied.
+    Returns (fragment, label)."""
+    from mt.timeline import clip_pieces
+    parts, labels = [], []
+    for j, p in enumerate(clip_pieces(clip)):
+        lab = f"{tag}p{j}"
+        if p.get("freeze"):
+            parts.append(f"[{idx[clip['src']]}:v]trim=start={p['in']:.6f}:end={p['in'] + 0.04:.6f},setpts=PTS-STARTPTS,"
+                         f"tpad=stop_mode=clone:stop_duration={p['length'] + 0.5:.6f},trim=duration={p['length']:.6f},"
+                         f"setpts=PTS-STARTPTS,fps={fps_s},{scale},setsar=1,format={fmt}[{lab}]")
+        else:
+            chain = (f"trim=start={p['in']:.6f}:end={p['out']:.6f},setpts=PTS-STARTPTS"
+                     + (",reverse" if p.get("reverse") else "")
+                     + (f",setpts=(PTS-STARTPTS)/{p['speed']:.9f}" if abs(p["speed"] - 1.0) > 1e-9 else "")
+                     + f",fps={fps_s},{scale},setsar=1,format={fmt}")
+            parts.append(f"[{idx[clip['src']]}:v]{chain}[{lab}]")
+        labels.append(lab)
+    if len(labels) == 1:
+        return ";".join(parts), labels[0]
+    cur = labels[0]
+    for k, other in enumerate(labels[1:], 1):
+        out = f"{tag}c{k}"
+        parts.append(f"[{cur}][{other}]concat=n=2:v=1:a=0[{out}]")
+        cur = out
+    return ";".join(parts), cur
+
+
+def _clip_audio(tag, clip, idx, has_audio):
+    """P40: one clip's audio as a chain of its pieces, with the atempo chain (pitch kept) or asetrate (pitch follows the
+    speed), reverse, and silence for a freeze. Returns (fragment, label) or (None, None) when nothing is audible."""
+    from mt.timeline import clip_pieces
+    parts, labels = [], []
+    for j, p in enumerate(clip_pieces(clip)):
+        lab = f"{tag}p{j}"
+        if p.get("freeze") or not has_audio:
+            parts.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{p['length']:.6f}[{lab}]")
+        else:
+            chain = (f"atrim=start={p['in']:.6f}:end={p['out']:.6f},asetpts=PTS-STARTPTS"
+                     + (",areverse" if p.get("reverse") else ""))
+            if abs(p["speed"] - 1.0) > 1e-9:
+                if clip.get("pitch") == "shift":
+                    chain += f",asetrate={int(round(48000 * p['speed']))},aresample=48000"
+                else:
+                    chain += "".join(f",atempo={f:.6f}" for f in atempo_chain(p["speed"]))
+            parts.append(f"[{idx[clip['src']]}:a]{chain},aformat=sample_rates=48000:channel_layouts=stereo[{lab}]")
+        labels.append(lab)
+    if len(labels) == 1:
+        return ";".join(parts), labels[0]
+    cur = labels[0]
+    for k, other in enumerate(labels[1:], 1):
+        out = f"{tag}c{k}"
+        parts.append(f"[{cur}][{other}]concat=n=2:v=0:a=1[{out}]")
+        cur = out
+    return ";".join(parts), cur
+
+
 def _chain_video(ti, track, lay, idx, fps_s, scale, opaque, duration, bw, bh):
     """One video/image track as a single chain (P39). Returns the filter fragment; its output label is "tlc<ti>"."""
     fmt = "yuv420p" if opaque else "yuva420p"
@@ -471,10 +542,12 @@ def _chain_video(ti, track, lay, idx, fps_s, scale, opaque, duration, bw, bh):
         gap(max(0.0, start - pos))
         pos = max(pos, start)
         seg = f"s{ti}_{i}"
-        chain = (f"fps={fps_s},{scale},setsar=1,format={fmt}" if track["kind"] == "image" else
-                 f"trim=start={float(clip['in']):.6f}:end={float(clip['out']):.6f},setpts=PTS-STARTPTS,"
-                 f"fps={fps_s},{scale},setsar=1,format={fmt}")
-        parts.append(f"[{idx[clip['src']]}:v]{chain}[{seg}]")
+        if track["kind"] == "image":                 # an image has no time of its own: it is looped by its input
+            chain = f"fps={fps_s},{scale},setsar=1,format={fmt}"
+            parts.append(f"[{idx[clip['src']]}:v]{chain}[{seg}]")
+        else:
+            frag_c, seg = _clip_video(f"k{ti}_{i}", clip, track, idx, fps_s, scale, fmt)
+            parts.append(frag_c)
         if cur is None:
             cur = seg
         elif tr is not None:
@@ -515,12 +588,8 @@ def _chain_audio(ti, track, lay, idx, audio_srcs, duration):
         clip, start, length, tr = item["clip"], float(item["start"]), float(item["length"]), item["transition"]
         silence(max(0.0, start - pos))
         pos = max(pos, start)
-        seg = f"as{ti}_{i}"
-        if clip["src"] in audio_srcs:
-            parts.append(f"[{idx[clip['src']]}:a]atrim=start={float(clip['in']):.6f}:end={float(clip['out']):.6f},"
-                         f"asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[{seg}]")
-        else:
-            parts.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{length:.6f}[{seg}]")
+        frag_c, seg = _clip_audio(f"ka{ti}_{i}", clip, idx, clip["src"] in audio_srcs)
+        parts.append(frag_c)
         if cur is None:
             cur = seg
         elif tr is not None:
@@ -537,6 +606,22 @@ def _chain_audio(ti, track, lay, idx, audio_srcs, duration):
     return ";".join(parts)
 
 
+def _composed_to_src(clip, offset):
+    """P40: the SOURCE second a clip shows `offset` seconds into its composed length, honouring ramp pieces, speed and a
+    freeze (which always shows its own frame)."""
+    from mt.timeline import clip_pieces
+    pos = 0.0
+    for p in clip_pieces(clip):
+        if p.get("freeze"):
+            return float(p["in"])
+        if offset < pos + p["length"] - 1e-9:
+            d = offset - pos
+            return (float(p["out"]) - d * p["speed"]) if p.get("reverse") else (float(p["in"]) + d * p["speed"])
+        pos += p["length"]
+    last = clip_pieces(clip)[-1]
+    return float(last["in"] if last.get("reverse") else last["out"])
+
+
 def timeline_frame(tl, t, size=None):
     """The RGB frame a timeline shows at composed second t: the topmost video/image clip playing then, or black (a gap).
     Used by render_still so a still matches what the render draws at that instant (P39: composed positions, so a transition
@@ -545,10 +630,11 @@ def timeline_frame(tl, t, size=None):
     for track in reversed(tl["tracks"]):
         if track["kind"] not in ("video", "image"):
             continue
-        clip = None
+        clip, src_t = None, None
         for item in composed_layout(track)["clips"]:
             if item["start"] - 1e-9 <= t < item["start"] + item["length"] - 1e-9:
                 clip = item["clip"]
+                src_t = _composed_to_src(clip, float(t) - item["start"])   # P40: speed, ramp pieces and freeze
         if clip is None:
             continue
         if track["kind"] == "image":
@@ -556,7 +642,7 @@ def timeline_frame(tl, t, size=None):
                 return Image.open(clip["src"]).convert("RGB")
             except Exception:
                 return None
-        return _frame_at(clip["src"], float(clip["in"]) + (float(t) - float(clip["start"])) * float(clip.get("speed", 1.0)))
+        return _frame_at(clip["src"], src_t)
     return None
 
 

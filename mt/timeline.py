@@ -8,14 +8,19 @@ SHAPE.
                                               "start": 0.0,                 # TIMELINE seconds
                                               "speed": 1.0,
                                               "transitions": {"in": {...}, "out": {...}}?}]}]}
-A clip plays (out - in) / speed timeline seconds starting at `start`. Times are half-open [start, start + length).
+A clip plays (out - in) / speed timeline seconds starting at `start`, and a ramp or a freeze changes that length (see
+clip_pieces). P40 adds: speed 0.25..4, pitch "preserve"|"shift", reverse (source range played backwards, at most
+REVERSE_MAX seconds), freeze {at, duration} (one held frame) and ramp [{at, speed}] (piecewise speed, continuous by
+construction). Times are half-open [start, start + length).
 
 INVARIANTS (normalise() enforces all of them and never repairs silently):
   1. version 1, tracks a list, each track {id, kind, clips}; ids unique across the whole timeline.
   2. kind in TRACK_KINDS.
-  3. every clip: src non-empty, in >= 0, out > in, out - in >= MIN_CLIP, 0 < speed <= MAX_SPEED, start >= 0.
+  3. every clip: src non-empty, in >= 0, out > in, out - in >= MIN_CLIP, start >= 0, speed in SPEED_MIN..MAX_SPEED,
+     pitch in PITCH_MODES, reverse a bool (and at most REVERSE_MAX seconds of source), freeze {at, duration} with
+     at inside [in, out] and duration > 0, ramp a list of {at, speed} keyframes inside the clip.
   4. clips of one track may not overlap; they are returned sorted by start.
-  5. transitions are passed through untouched (P38 owns their meaning).
+  5. transitions are validated (P39 owns their meaning: they only join touching clips, clamped to both).
 
 LEGACY. `from_cfg(cfg, duration)` wraps a job that has no cfg["timeline"] into one video track with one clip, so every
 operation works on old projects too. `to_cfg(timeline)` gives the value to store. With cfg["timeline"] absent the renderer
@@ -37,10 +42,12 @@ OPERATIONS are pure: each returns a NEW timeline and raises TimelineError(code, 
   clip_at(timeline, track_id, t)               the clip playing at timeline time t, or None
   edl_from_timeline(timeline, track_id)        {"segments": [{src_in, src_out, speed}]} for that track
   transition_before(track, i)                  the transition joining clips i-1 and i, or None (they must touch)
+  clip_pieces(clip)                            the sub-clips a clip plays as (ramp keyframes / freeze / plain), with lengths
   composed_layout(track) / composed_duration(timeline)   where clips land once transitions overlap them
   upgrade_cfg(cfg, duration)                   the migration: cfg with cfg["timeline"] filled from the legacy video
 
-Public: MODEL_VERSION, MAX_TRACKS, TRANSITIONS, MIN_CLIP, MAX_SPEED, TRACK_KINDS, TimelineError, normalise, is_legacy, from_cfg, to_cfg,
+Public: MODEL_VERSION, MAX_TRACKS, TRANSITIONS, MIN_CLIP, SPEED_MIN, MAX_SPEED, REVERSE_MAX, PITCH_MODES, TRACK_KINDS,
+TimelineError, normalise, is_legacy, from_cfg, to_cfg, clip_pieces,
 upgrade_cfg,
 empty_timeline, duration, clip_at, edl_from_timeline, place, trim, split, move, ripple, resolve_overlaps, find_clip.
 """
@@ -50,8 +57,11 @@ import math
 MODEL_VERSION = 1
 MAX_TRACKS = 8           # P38: the render refuses more tracks than this (ffmpeg graph cost, not a model limit)
 MIN_CLIP = 0.04          # source seconds; a shorter clip is an error, not something to repair
-MAX_SPEED = 100.0
+SPEED_MIN = 0.25         # P40: clip speed range the render supports (atempo chains cover it exactly)
+MAX_SPEED = 4.0
+REVERSE_MAX = 60.0       # P40: a reversed clip is held in memory whole, so a longer one is refused rather than swapped
 TRACK_KINDS = ("video", "audio", "image")
+PITCH_MODES = ("preserve", "shift")     # P40: "preserve" = atempo (pitch kept), "shift" = asetrate (pitch follows the speed)
 TRANSITIONS = ("none", "fade", "fadeblack", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
                "slideleft", "slideright", "circleopen", "zoomin")      # P39: the ffmpeg xfade names, "none" = a hard cut
 EPS = 1e-6
@@ -77,8 +87,40 @@ def _num(v, name, lo=None, hi=None):
 
 
 def clip_length(clip):
-    """Timeline seconds a clip covers."""
-    return (float(clip["out"]) - float(clip["in"])) / float(clip.get("speed", 1.0) or 1.0)
+    """Timeline seconds a clip covers: its pieces (ramp keyframes, a freeze) summed, each at its own speed."""
+    return math.fsum(p["length"] for p in clip_pieces(clip))
+
+
+def clip_pieces(clip):
+    """P40: the sub-clips a clip plays as, in order, with SOURCE ranges, speed and TIMELINE length:
+      plain  -> one piece [in, out) at speed
+      ramp   -> one piece per keyframe span, each at that keyframe's speed, so the ramp is continuous by construction
+      freeze -> one piece holding the frame at freeze.at for freeze.duration (its source range is not played)
+    A piece carries "reverse" when the clip is reversed. This is the one place that decides what a clip's length means."""
+    a, b = float(clip["in"]), float(clip["out"])
+    fz = clip.get("freeze")
+    if fz:
+        return [{"in": float(fz["at"]), "out": float(fz["at"]) + MIN_CLIP, "speed": 1.0,
+                 "length": float(fz["duration"]), "freeze": True, "reverse": False}]
+    keys = clip.get("ramp")
+    if keys:
+        out, cur = [], a
+        for i, k in enumerate(keys):
+            nxt = float(keys[i + 1]["at"]) if i + 1 < len(keys) else b
+            if nxt - cur <= EPS:
+                continue
+            sp = float(k["speed"])
+            out.append({"in": cur, "out": nxt, "speed": sp, "length": (nxt - cur) / sp,
+                        "freeze": False, "reverse": bool(clip.get("reverse"))})
+            cur = nxt
+        if cur < b - EPS:                       # a ramp that stops before out: the last speed carries the tail
+            sp = float(keys[-1]["speed"])
+            out.append({"in": cur, "out": b, "speed": sp, "length": (b - cur) / sp,
+                        "freeze": False, "reverse": bool(clip.get("reverse"))})
+        return out
+    sp = float(clip.get("speed", 1.0) or 1.0)
+    return [{"in": a, "out": b, "speed": sp, "length": (b - a) / sp,
+             "freeze": False, "reverse": bool(clip.get("reverse"))}]
 
 
 def clip_end(clip):
@@ -149,9 +191,42 @@ def _clean_clip(raw, track_id, seen_ids):
         raise TimelineError("REVERSED", "clip %r has out <= in" % cid)
     if b - a < MIN_CLIP - EPS:
         raise TimelineError("TOO_SHORT", "clip %r is shorter than %.3fs of source" % (cid, MIN_CLIP))
-    speed = _num(raw.get("speed", 1.0), "clip %r speed" % cid, EPS, MAX_SPEED)
+    speed = _num(raw.get("speed", 1.0), "clip %r speed" % cid, SPEED_MIN, MAX_SPEED)
     start = _num(raw.get("start", 0.0), "clip %r start" % cid, 0.0)
     out = {"id": cid, "src": src, "in": a, "out": b, "start": start, "speed": speed}
+    if raw.get("pitch") is not None:
+        if raw["pitch"] not in PITCH_MODES:
+            raise TimelineError("BAD_PITCH", "clip %r pitch must be one of %r" % (cid, list(PITCH_MODES)))
+        out["pitch"] = raw["pitch"]
+    if raw.get("reverse"):
+        if b - a > REVERSE_MAX + EPS:
+            raise TimelineError("REVERSE_TOO_LONG", "clip %r reverses %.1fs of source, the limit is %.0fs"
+                                % (cid, b - a, REVERSE_MAX))
+        out["reverse"] = True
+    if raw.get("freeze") is not None:
+        fz = raw["freeze"]
+        if not isinstance(fz, dict):
+            raise TimelineError("BAD_FREEZE", "clip %r freeze must be an object {at, duration}" % cid)
+        at = _num(fz.get("at", a), "clip %r freeze.at" % cid, 0.0)
+        if at < a - EPS or at > b + EPS:
+            raise TimelineError("BAD_FREEZE", "clip %r freeze.at must be inside [in, out]" % cid)
+        dur = _num(fz.get("duration"), "clip %r freeze.duration" % cid, MIN_CLIP)
+        out["freeze"] = {"at": at, "duration": dur}
+    if raw.get("ramp") is not None:
+        ramp = raw["ramp"]
+        if not isinstance(ramp, (list, tuple)) or not ramp:
+            raise TimelineError("BAD_RAMP", "clip %r ramp must be a non-empty list of {at, speed}" % cid)
+        keys = []
+        for k in ramp:
+            if not isinstance(k, dict):
+                raise TimelineError("BAD_RAMP", "clip %r ramp keyframes must be objects" % cid)
+            at = _num(k.get("at"), "clip %r ramp.at" % cid, a, b)
+            sp = _num(k.get("speed"), "clip %r ramp.speed" % cid, SPEED_MIN, MAX_SPEED)
+            keys.append({"at": at, "speed": sp})
+        keys.sort(key=lambda k: k["at"])
+        if keys[0]["at"] > a + EPS:
+            raise TimelineError("BAD_RAMP", "clip %r ramp must start at or before its in point" % cid)
+        out["ramp"] = keys
     if raw.get("transitions") is not None:
         out["transitions"] = _clean_transitions(raw["transitions"], cid)
     return out

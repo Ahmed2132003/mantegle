@@ -296,7 +296,7 @@ def run_p38(rec):
             try:
                 R.preflight_cfg({"canvas": [270, 480], "output": "o.mp4", "timeline": {"version": 1, "tracks": [
                     {"id": "v1", "kind": "video", "clips": [
-                        {"id": "c1", "src": "x.mp4", "in": 0.0, "out": 2.0, "start": 0.0, "speed": 2.0}]}]}},
+                        {"id": "c1", "src": "x.mp4", "in": 0.0, "out": 2.0, "start": 0.0, "speed": 9.0}]}]}},
                     need_video=False)
             except ValueError as e:
                 speed_msg = str(e)
