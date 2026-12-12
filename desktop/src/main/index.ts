@@ -3,6 +3,7 @@ import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import { dirname, join, resolve } from 'node:path';
+import { LUT_EXTENSIONS } from '../shared/projectLuts';
 import { IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod } from '../shared/ipc';
 import type { MenuCommand, ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
@@ -86,6 +87,15 @@ async function runProject(
       return service.checkMedia(project);
     case 'relink':
       return service.relink(project, String(p['id']), String(p['path']));
+    case 'importLut': {
+      const folder = str(p['folder']);
+      if (!folder || folder !== service.currentFolder) throw new ProjectError('NO_PROJECT', 'no matching project is open');
+      const r = await dialog.showOpenDialog({
+        title: 'Import LUT', properties: ['openFile'],
+        filters: [{ name: 'Lookup tables', extensions: [...LUT_EXTENSIONS] }],
+      });
+      return r.canceled || !r.filePaths[0] ? null : service.importLut(folder, r.filePaths[0]);
+    }
     case 'pickMedia': {
       const r = await dialog.showOpenDialog({
         title: 'Import media',

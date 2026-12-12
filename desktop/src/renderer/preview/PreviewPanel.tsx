@@ -1,3 +1,4 @@
+import { resolveProjectLuts } from '../../shared/projectLuts';
 // Live preview: the proxy <video> is the clock and the texture of the compositor's video layer.
 // The canvas on top draws every layer in engine order; an engine still can be shown over it.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -176,7 +177,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
     const load = async (): Promise<void> => {
       const rpc = (deps.current.rpc ?? defaultRpc)();
       if (!rpc) throw new Error('the engine RPC is not available');
-      const engineJob = videoSource ? { ...job, video: videoSource } : job;
+      const engineJob = resolveProjectLuts(videoSource ? { ...job, video: videoSource } : job, folder);
       const out = await rpc.invoke('export_timeline', { job: engineJob, ...cacheParam(cacheDir) });
       if (!alive) return;
       if (!out.ok) throw new Error(out.error.message);
@@ -196,7 +197,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
     return () => {
       alive = false;
     };
-  }, [job, videoSource, cacheDir, requester]);
+  }, [job, videoSource, folder, cacheDir, requester]);
 
   // Proxy (cached by the engine, so an existing one returns at once) and its frame rate.
   useEffect(() => {

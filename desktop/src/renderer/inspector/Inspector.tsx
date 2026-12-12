@@ -1,3 +1,4 @@
+import { resolveProjectLuts } from '../../shared/projectLuts';
 // Inspector (P44): the panels for a selected clip (transitions, speed, colour) or a selected item (keyframes), plus the
 // preview banner that says whether the live preview shows the edit and offers an accurate frame from the engine.
 //
@@ -13,7 +14,6 @@ import type { Timeline } from '../../engine-ts/timeline';
 import type { ProjectState } from '../store';
 import { createStillRequester } from '../preview/previewSupport';
 import type { StillState } from '../preview/previewSupport';
-import { isLutPath } from './catalog';
 import { ColourPanel } from './ColourPanel';
 import { KeyframeEditor } from './KeyframeEditor';
 import { SpeedControls } from './SpeedControls';
@@ -294,28 +294,35 @@ export function InspectorConnected() {
   const onPickLut = useCallback((scope: GradeScope = 'clip') => {
     const run = async (): Promise<void> => {
       const api = window.mantegleProject;
-      if (!api || target?.kind !== 'clip') {
+      if (!api || !folder || target?.kind !== 'clip') {
         setLutError(t('inspector.colour.lutNoPicker'));
         return;
       }
-      const out = await api.invoke('pickMedia');
-      const path = out.ok ? out.result?.[0] : undefined;
-      if (!path) return; // cancelled
-      if (!isLutPath(path)) {
-        setLutError(t('inspector.colour.lutBadFile'));
-        return;
+      const selectedTarget = target;
+      try {
+        const out = await api.invoke('importLut', { folder });
+        if (projectStore.getState().folder !== folder || selectionStore.getState().target !== selectedTarget) return;
+        if (!out.ok) {
+          setLutError(out.error.message);
+          return;
+        }
+        if (!out.result) return;
+        setLutError(null);
+        onCommand(setLut(scope === 'global' ? 'global' : { clipId: selectedTarget.clipId }, out.result.path));
+      } catch (error) {
+        if (projectStore.getState().folder === folder && selectionStore.getState().target === selectedTarget) {
+          setLutError(error instanceof Error ? error.message : t('inspector.colour.lutBadFile'));
+        }
       }
-      setLutError(null);
-      onCommand(setLut(scope === 'global' ? 'global' : { clipId: target.clipId }, path));
     };
     void run();
-  }, [target, onCommand, t]);
+  }, [target, folder, onCommand, t]);
 
   const onAccurateFrame = useCallback(
     (time: number) => {
       const cacheDir = folder ? `${folder}/cache` : '';
       if (!job || cacheDir === '') return;
-      void requester.current?.request(job, time, cacheDir);
+      void requester.current?.request(resolveProjectLuts(job, folder), time, cacheDir);
     },
     [job, folder],
   );

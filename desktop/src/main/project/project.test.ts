@@ -187,3 +187,30 @@ test('saving_a_migrated_project_backs_up_the_old_file', async () => {
     ],
   ).toBe(1);
 });
+
+test('managed clip and film LUTs survive Save As without the original files', async () => {
+  const { resolveProjectLuts } = await import('../../shared/projectLuts');
+  const service = svc();
+  const { folder } = await service.create(join(root, 'source'), sample());
+  const source = join(root, 'original.CUBE');
+  await writeFile(source, 'first grade');
+  const first = await service.importLut(folder, source);
+  await writeFile(source, 'second grade');
+  const second = await service.importLut(folder, source);
+  expect(second.path).not.toBe(first.path);
+  expect(first.path).toMatch(/^luts\/.+\.cube$/);
+  expect(await code(service.importLut(join(root, 'different'), source))).toBe('NO_PROJECT');
+  await rm(source);
+  const job = {
+    colour: { lut: first.path },
+    timeline: { tracks: [{ clips: [{ colour: { lut: second.path } }, { colour: { lut: 'external.cube' } }] }] },
+  };
+  const result = await service.saveAs({ ...sample(), job }, join(root, 'copied'));
+  await rm(folder, { recursive: true });
+  expect((await service.open(result.folder)).project.job).toEqual(job);
+  const resolved = resolveProjectLuts(result.project.job, result.folder) as typeof job;
+  expect(await readFile(resolved.colour.lut, 'utf8')).toBe('first grade');
+  expect(await readFile(resolved.timeline.tracks[0].clips[0].colour.lut, 'utf8')).toBe('second grade');
+  expect(resolved.timeline.tracks[0].clips[1].colour.lut).toBe('external.cube');
+  expect(result.project.job).toEqual(job);
+});

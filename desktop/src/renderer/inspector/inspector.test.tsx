@@ -254,3 +254,32 @@ describe('the preview banner', () => {
     expect(screen.getByTestId('inspector').textContent).toContain('Select a clip');
   });
 });
+
+test('the connected inspector imports a portable film LUT and undo removes its reference', async () => {
+  const originalApi = window.mantegleProject;
+  const saved = projectStore.getState();
+  const folder = 'C:/demo.mtproj';
+  const path = 'luts/00000000-0000-4000-8000-000000000000.cube';
+  const invoke = vi.fn().mockResolvedValue({ ok: true, result: { path } });
+  try {
+    window.mantegleProject = { invoke };
+    projectStore.setState({ folder, history: createHistory({ version: 1, job: job(), ui: {}, media: [] }) });
+    selectionStore.getState().select(['a']);
+    render(<InspectorConnected />);
+    fireEvent.click(button('inspector-tab-colour'));
+    fireEvent.change(screen.getByTestId('inspector-colour-scope'), { target: { value: 'global' } });
+    await act(async () => fireEvent.click(button('inspector-colour-lut-import')));
+    expect(invoke).toHaveBeenCalledWith('importLut', { folder });
+    expect(input('inspector-colour-lut').value).toBe(path);
+    const clip = projectStore.getState().history?.present.job.timeline as ReturnType<typeof job>['timeline'];
+    expect(clip.tracks[0].clips[0]).not.toHaveProperty('colour');
+    act(() => projectStore.getState().undo());
+    expect(input('inspector-colour-lut').value).toBe('');
+  } finally {
+    cleanup();
+    projectStore.getState().dispose();
+    projectStore.setState(saved);
+    selectionStore.getState().clear();
+    window.mantegleProject = originalApi;
+  }
+});

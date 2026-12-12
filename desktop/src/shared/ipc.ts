@@ -353,6 +353,7 @@ export interface ProjectMethods {
   relink: { params: { project: ProjectData; id: string; path: string }; result: ProjectData };
   /** Native multi-file dialog; null = cancelled. */
   pickMedia: { params: void; result: string[] | null };
+  importLut: { params: { folder: string }; result: { path: string } | null };
   importMedia: {
     params: { project: ProjectData; paths: string[]; mode: ImportMode };
     result: ImportResult;
@@ -379,6 +380,7 @@ export const PROJECT_METHODS = [
   'checkMedia',
   'relink',
   'pickMedia',
+  'importLut',
   'importMedia',
   'cleanupCache',
   'writeRecovery',

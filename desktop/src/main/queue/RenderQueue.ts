@@ -1,3 +1,4 @@
+import { resolveProjectLuts } from '../../shared/projectLuts';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expandFileTemplate, validateFileTemplate } from '../../shared/ipc';
@@ -114,7 +115,7 @@ export function parseRequest(raw: unknown): QueueEnqueueRequest {
 
 function renderParams(r: Rec): Obj {
   const p = r.payload;
-  const job: Obj = { ...p.job, output: r.outputPath };
+  const job: Obj = { ...resolveProjectLuts(p.job, r.project), output: r.outputPath };
   // The quick-test range travels inside the job; the output name already carries _quicktest.
   if (p.quickTest) job['export_range'] = { ...p.quickTest };
   return {

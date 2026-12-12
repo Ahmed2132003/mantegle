@@ -1,3 +1,4 @@
+import { resolveProjectLuts } from '../../shared/projectLuts';
 // Module timeline: ruler, zoom/scroll, playhead, cfg-derived lanes and undoable drag/resize.
 // The playhead follows clock.onFrame through a ref, so playback never re-renders React.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -95,7 +96,7 @@ export function Timeline(props: TimelineProps = {}) {
       setData(null);
       return;
     }
-    const engineJob = videoSource ? { ...job, video: videoSource } : job;
+    const engineJob = resolveProjectLuts(videoSource ? { ...job, video: videoSource } : job, folder);
     const run = async (target: Record<string, unknown>): Promise<ExportView> => {
       const rpc = deps.current.rpc ? deps.current.rpc() : window.mantegle?.rpc;
       if (!rpc) throw new Error('the engine RPC is not available');
@@ -125,7 +126,7 @@ export function Timeline(props: TimelineProps = {}) {
     return () => {
       alive = false;
     };
-  }, [job, videoSource, cacheDir, providers]);
+  }, [job, videoSource, folder, cacheDir, providers]);
 
   const exported = job ? (data?.view ?? null) : null;
   const lanes = useMemo(
