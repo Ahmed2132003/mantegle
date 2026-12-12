@@ -21,7 +21,7 @@ import { SpeedControls } from './SpeedControls';
 import { TransitionPicker } from './TransitionPicker';
 import { findClip, findItem, itemDuration, itemsFor, ITEM_KINDS, setColour, setKeyframes, setLut, setSpeed, setTransition } from './inspectorCommands';
 import type { InspectorCommand, InspectorHost, ItemKind, SpeedPatch } from './inspectorCommands';
-import { PREVIEW_NOTES, clipStart } from './previewFlags';
+import { PREVIEW_NOTES, clipStart, transitionMidpoint } from './previewFlags';
 import type { InspectorEdit } from './previewFlags';
 import { cleanTracks } from './keyframes';
 import type { KeyTracks } from './keyframes';
@@ -104,12 +104,11 @@ export function Inspector({
   const globalColour = (job as { colour?: Record<string, unknown> }).colour;
   const edits = TAB_EDITS[tab];
   const approximated = edits.filter((e) => PREVIEW_NOTES[e].approximated);
+  const timeline = ((job as unknown as InspectorHost)['timeline'] ?? null) as Timeline | null;
   const frameTime =
     target.kind === 'clip'
-      ? (clipStart(
-          ((job as unknown as InspectorHost)['timeline'] ?? null) as Timeline | null,
-          target.clipId,
-        ) ?? 0)
+      ? ((tab === 'transitions' ? transitionMidpoint(timeline, target.clipId, side) : null)
+         ?? clipStart(timeline, target.clipId) ?? 0)
       : Number(item?.['start'] ?? 0);
 
   return (

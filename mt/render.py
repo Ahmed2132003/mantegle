@@ -455,7 +455,7 @@ def _src_has_audio(path):
         return False
 
 
-def timeline_sources(tl, fps_s):
+def timeline_sources(tl, fps_s, include_audio=True):
     """([(src, extra_input_args)] in first-use order, {srcs with audio}) for a timeline. An image track's source is looped for
     the length of its clip; every other source is a plain input."""
     srcs, audio = [], set()
@@ -468,7 +468,7 @@ def timeline_sources(tl, fps_s):
             if track["kind"] == "image":
                 extra = ["-loop", "1", "-framerate", fps_s, "-t", f"{_clip_len(clip):.3f}"]
             srcs.append((src, extra))
-            if track["kind"] != "image" and _src_has_audio(src):
+            if include_audio and track["kind"] != "image" and _src_has_audio(src):
                 audio.add(src)
     return srcs, audio
 
@@ -477,7 +477,7 @@ def _clip_len(clip):
     return (float(clip["out"]) - float(clip["in"])) / float(clip.get("speed", 1.0) or 1.0)
 
 
-def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration):
+def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration, include_audio=True):
     """The filter graph of a timeline: (fragment, video_label, audio_label or None).
     Every track is built as ONE chain of segments - a black/silent gap where the timeline has no clip, a clip where it has one -
     joined with concat, or with xfade (video) / acrossfade (audio) where a transition joins two touching clips (P39). A chain is
@@ -498,7 +498,7 @@ def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration):
             opaque = not vs                    # the first video track is the base: its gaps are black, the rest are transparent
             frag.append(_chain_video(ti, track, lay, idx, fps_s, scale, opaque, D, bw, bh))
             vs.append(f"tlc{ti}")
-        if not track.get("muted") and any(c["clip"]["src"] in audio_srcs for c in lay["clips"]):
+        if include_audio and not track.get("muted") and any(c["clip"]["src"] in audio_srcs for c in lay["clips"]):
             frag.append(_chain_audio(ti, track, lay, idx, audio_srcs, D))
             auds.append(f"tla{ti}")
     if not vs:
@@ -512,7 +512,7 @@ def timeline_filter(tl, idx, fps_s, box, audio_srcs, duration):
         frag.append(f"[{cur}]null[tlv]")
         vlab = "tlv"
     if not auds:
-        if any(track.get("muted") for track in tl["tracks"]):
+        if include_audio and any(track.get("muted") for track in tl["tracks"]):
             # Keep a silent timeline output; the caller must not fall back to the original unmuted input.
             frag.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{D:.6f}[tla]")
             return ";".join(frag), vlab, "tla"
@@ -736,10 +736,37 @@ def _composed_to_src(clip, offset):
     return float(last["in"] if last.get("reverse") else last["out"])
 
 
+def _in_video_transition(tl, t):
+    from mt.timeline import composed_layout
+    return any(item["transition"] and item["start"] <= t < item["start"] + item["transition"]["duration"]
+               for track in tl["tracks"] if track["kind"] in ("video", "image") for item in composed_layout(track)["clips"])
+
+
+def _transition_frame(tl, t, info, box):
+    """Take a frame from the *same* composed FFmpeg picture graph as export, including spatial xfade effects."""
+    fps = info["fps"]
+    rate = f"{fps.numerator}/{fps.denominator}"
+    inputs, _ = timeline_sources(tl, rate, include_audio=False)
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-filter_complex_threads", "1"]
+    for src, extra in inputs:
+        cmd += extra + ["-i", src]
+    graph, picture, _ = timeline_filter(tl, {src: i for i, (src, _) in enumerate(inputs)}, rate, box,
+                                        set(), out_duration(tl), include_audio=False)
+    # The graph starts at 0. Selecting by frame index keeps xfade's frame-grid phase rather than using wall-clock seeks.
+    n = int(math.floor(t * float(fps) + 1e-7))
+    graph += f";[{picture}]fps={rate},select=gte(n\\,{n})[snapshot]"
+    result = subprocess.run(cmd + ["-filter_complex", graph, "-map", "[snapshot]", "-frames:v", "1", "-threads", "1",
+                                   "-f", "image2pipe", "-c:v", "png", "pipe:1"], capture_output=True)
+    if result.returncode or not result.stdout:
+        raise ValueError("could not render the transition frame: " + result.stderr.decode("utf-8", "replace")[-600:])
+    import io
+    with Image.open(io.BytesIO(result.stdout)) as img:
+        return img.convert("RGB")
+
+
 def timeline_frame(tl, t, size=None):
     """The RGB frame a timeline shows at composed second t: the topmost video/image clip playing then, or black (a gap).
-    Used by render_still so a still matches what the render draws at that instant (P39: composed positions, so a transition
-    shows the incoming clip)."""
+    Fast path for a still outside a transition. In a transition render_still uses the actual export picture graph."""
     from mt.timeline import composed_layout
     for track in reversed(tl["tracks"]):
         if track["kind"] not in ("video", "image"):
@@ -1694,7 +1721,9 @@ def render_still(cfg, out_png, t=0.5):
         bw, bh = box["w"], box["h"]
         if tl is not None:
             from mt.timeline import composed_duration as _tl_duration
-            frame = timeline_frame(tl, min(float(t), max(0.0, _tl_duration(tl) - 1e-6)))
+            frame_time = min(float(t), max(0.0, _tl_duration(tl) - 1e-6))
+            frame = (_transition_frame(tl, frame_time, info, box) if _in_video_transition(tl, frame_time)
+                     else timeline_frame(tl, frame_time))
             frame = frame or Image.new("RGB", (max(2, bw), max(2, bh)), (0, 0, 0))       # a gap is black
         else:
             frame = (_frame_at(cfg.get("video"), src_t) if src_t is not None else _first_frame(cfg.get("video"))) \

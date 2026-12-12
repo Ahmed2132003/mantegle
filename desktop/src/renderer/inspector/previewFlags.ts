@@ -72,3 +72,15 @@ export function clipStart(timeline: Timeline | null | undefined, clipId: string)
   }
   return null;
 }
+
+
+/** Midpoint of the effective transition, in composed seconds. No transition when the clips don't touch. */
+export function transitionMidpoint(timeline: Timeline | null, clipId: string, side: 'in' | 'out'): number | null {
+  for (const track of timeline?.tracks ?? []) {
+    const i = track.clips.findIndex((clip) => clip.id === clipId);
+    if (i < 0) continue;
+    const item = composedLayout(track).clips[i + (side === 'out' ? 1 : 0)];
+    return item?.transition ? item.start + item.transition.duration / 2 : null;
+  }
+  return null;
+}

@@ -253,8 +253,26 @@ def run_p39(rec):
                 R.render_still(json.loads(json.dumps(cfg)), out, t)
                 im = Image.open(out).convert("RGB")
                 px[t] = im.getpixel((im.width // 2, im.height // 2))
-            ok = px[2.0][0] > 150 and px[6.0][2] > 150 and px[6.0][0] < 40
-            return ok, "still2=%r still3.5=%r still6=%r" % (px[2.0], px[3.5], px[6.0])
+            out = os.path.join(work, "wipe.png")
+            cfg["timeline"]["tracks"][0]["clips"][0]["transitions"]["out"]["type"] = "wipeleft"
+            R.render_still(cfg, out, 3.5)
+            with Image.open(out) as wipe:
+                wl, wr = wipe.getpixel((35, 240)), wipe.getpixel((235, 240))
+            proof = os.environ.get("MANTEGLE_TRANSITION_PROOF")
+            if proof:
+                from PIL import ImageDraw
+                atlas = Image.new("RGB", (704, 330), "#232323")
+                annot = ImageDraw.Draw(atlas)
+                for i, (path, name) in enumerate((("s2.0.png", "Before"), ("s3.5.png", "Fade midpoint"),
+                                                  ("wipe.png", "Wipe midpoint"), ("s6.0.png", "After"))):
+                    with Image.open(os.path.join(work, path)) as im:
+                        atlas.paste(im.resize((165, 293)), (176 * i + 5, 28))
+                    annot.text((176 * i + 5, 8), name, fill="white")
+                atlas.save(proof)
+            ok = (px[2.0][0] > 150 and px[6.0][2] > 150 and px[6.0][0] < 40
+                  and 70 < px[3.5][0] < 150 and 70 < px[3.5][2] < 150
+                  and wl[0] > 150 and wl[2] < 45 and wr[0] < 45 and wr[2] > 150)
+            return ok, f"still2={px[2.0]} still3.5={px[3.5]} wipe={wl}/{wr} still6={px[6.0]}"
         finally:
             import shutil
             shutil.rmtree(work, ignore_errors=True)

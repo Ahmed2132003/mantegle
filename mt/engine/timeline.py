@@ -23,7 +23,7 @@ from mt import render as _r
 from mt.engine import api as _api
 from mt.engine import events as _ev
 
-ENGINE_VERSION = "mt-engine-p10.5"       # bump whenever rendering output may change: it is part of every cache key
+ENGINE_VERSION = "mt-engine-p10.6"       # bump whenever rendering output may change: it is part of every cache key
 PREVIEW_FPS = 5.0
 PREVIEW_MAX_SECONDS = 30.0
 _LOCK = threading.RLock()

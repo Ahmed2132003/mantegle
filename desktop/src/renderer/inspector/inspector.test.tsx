@@ -222,6 +222,15 @@ describe('the preview banner', () => {
     expect(frame).toHaveBeenCalledWith(2);
   });
 
+  test('a selected transition asks for its composed midpoint, not the clip start', () => {
+    const frame = vi.fn();
+    const next = job();
+    Object.assign(next.timeline.tracks[0].clips[0], { transitions: { out: { type: 'fade', duration: 1 } } });
+    render(<Inspector job={next} target={CLIP} onCommand={() => {}} onAccurateFrame={frame} />);
+    fireEvent.click(button('inspector-accurate-frame'));
+    expect(frame).toHaveBeenCalledWith(5.5);
+  });
+
   test('the keyframe tab describes its preview and disables the button without an engine', () => {
     render(<Inspector job={job()} target={ITEM} onCommand={() => {}} />);
     expect(screen.getByTestId('inspector-preview-note').textContent).toContain('The preview applies these keyframes');
