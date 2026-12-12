@@ -29,6 +29,8 @@ import type { KeyTracks } from './keyframes';
 export type InspectorTarget = SelectionTarget;
 
 type Tab = 'transitions' | 'speed' | 'colour' | 'keyframes';
+/** Which grade the colour panel edits: this clip's, or the job-level one on the finished frame (P41 has both). */
+export type GradeScope = 'clip' | 'global';
 
 const TAB_EDITS: Readonly<Record<Tab, readonly InspectorEdit[]>> = {
   transitions: ['transition'],
@@ -49,8 +51,8 @@ export interface InspectorProps {
   onCommand(cmd: InspectorCommand): void;
   /** Asks the engine for an accurate frame at this timeline second; absent = the button is disabled. */
   onAccurateFrame?(t: number): void;
-  /** Opens the LUT file picker (the connected wrapper imports the chosen path). */
-  onPickLut?(): void;
+  /** Opens the LUT file picker (the connected wrapper imports the chosen path into this grade). */
+  onPickLut?(scope: GradeScope): void;
   still?: StillView;
   /** A rejected LUT import, shown under the colour panel. */
   lutError?: string | null;
@@ -70,6 +72,7 @@ export function Inspector({
 }: InspectorProps) {
   const { t } = useTranslation();
   const [picked, setPicked] = useState<Tab | null>(null);
+  const [gradeScope, setGradeScope] = useState<GradeScope>('clip');
   const [side, setSide] = useState<'in' | 'out'>('out');
   const host = asHost(job);
 
@@ -98,6 +101,7 @@ export function Inspector({
   const tabs: Tab[] = target.kind === 'clip' ? ['transitions', 'speed', 'colour'] : ['keyframes'];
   // The first tab of the target's kind is the default, so a freshly selected item never flashes a clip panel (or its note).
   const tab: Tab = picked !== null && tabs.includes(picked) ? picked : tabs[0];
+  const globalColour = (job as { colour?: Record<string, unknown> }).colour;
   const edits = TAB_EDITS[tab];
   const approximated = edits.filter((e) => PREVIEW_NOTES[e].approximated);
   const frameTime =
@@ -184,11 +188,25 @@ export function Inspector({
 
       {target.kind === 'clip' && clip && tab === 'colour' ? (
         <>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+            <label htmlFor="grade-scope">{t('inspector.colour.grade')}</label>
+            <select
+              id="grade-scope"
+              data-testid="inspector-colour-scope"
+              value={gradeScope}
+              onChange={(e) => setGradeScope(e.target.value as GradeScope)}
+            >
+              <option value="clip">{t('inspector.colour.scopeClip')}</option>
+              <option value="global">{t('inspector.colour.scopeGlobal')}</option>
+            </select>
+          </div>
           <ColourPanel
-            colour={clip.colour}
-            scope="clip"
-            onChange={(patch) => onCommand(setColour({ clipId: target.clipId }, patch))}
-            onImportLut={onPickLut}
+            colour={gradeScope === 'global' ? globalColour : clip.colour}
+            scope={gradeScope}
+            onChange={(patch) =>
+              onCommand(setColour(gradeScope === 'global' ? 'global' : { clipId: target.clipId }, patch))
+            }
+            onImportLut={() => onPickLut?.(gradeScope)}
           />
           {lutError ? (
             <div data-testid="inspector-lut-error" style={{ marginTop: 4 }}>
@@ -273,7 +291,7 @@ export function InspectorConnected() {
     projectStore.getState().edit(cmd.recipe, { label: cmd.label, mergeKey: cmd.mergeKey });
   }, []);
 
-  const onPickLut = useCallback(() => {
+  const onPickLut = useCallback((scope: GradeScope = 'clip') => {
     const run = async (): Promise<void> => {
       const api = window.mantegleProject;
       if (!api || target?.kind !== 'clip') {
@@ -288,7 +306,7 @@ export function InspectorConnected() {
         return;
       }
       setLutError(null);
-      onCommand(setLut({ clipId: target.clipId }, path));
+      onCommand(setLut(scope === 'global' ? 'global' : { clipId: target.clipId }, path));
     };
     void run();
   }, [target, onCommand, t]);

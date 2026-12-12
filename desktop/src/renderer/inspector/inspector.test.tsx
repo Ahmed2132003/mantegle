@@ -89,6 +89,57 @@ describe('a selected clip', () => {
   });
 });
 
+describe('the grade scope (P44D)', () => {
+  const jobWithGrades = () => {
+    const j = job();
+    j.timeline.tracks[0].clips[0] = {
+      ...j.timeline.tracks[0].clips[0],
+      colour: { saturation: 0.5 },
+    } as (typeof j.timeline.tracks)[0]['clips'][0];
+    return { ...j, colour: { saturation: 1.5, preset: 'warm' } };
+  };
+
+  test('the panel edits the clip grade by default and the film grade when switched', () => {
+    const commands: InspectorCommand[] = [];
+    const project = { job: jobWithGrades() };
+    render(<Inspector job={project.job} target={CLIP} onCommand={(c) => commands.push(c)} />);
+    fireEvent.click(button('inspector-tab-colour'));
+    const scope = screen.getByTestId('inspector-colour-scope') as HTMLSelectElement;
+    expect(scope.value).toBe('clip');
+    // The clip's own grade is what the sliders show.
+    expect(input('inspector-colour-saturation').value).toBe('0.5');
+    fireEvent.change(input('inspector-colour-contrast'), { target: { value: '1.4' } });
+    const clipCmd = commands.at(-1) as InspectorCommand;
+    clipCmd.recipe(project as never);
+    expect((project.job.timeline.tracks[0].clips[0] as { colour?: Record<string, unknown> }).colour).toMatchObject({
+      contrast: 1.4,
+    });
+    expect(project.job.colour).toEqual({ saturation: 1.5, preset: 'warm' });
+
+    // Switch to the whole film: the sliders read the job grade, and an edit writes job.colour, not the clip.
+    fireEvent.change(scope, { target: { value: 'global' } });
+    expect(input('inspector-colour-saturation').value).toBe('1.5');
+    fireEvent.change(input('inspector-colour-brightness'), { target: { value: '0.2' } });
+    const filmCmd = commands.at(-1) as InspectorCommand;
+    filmCmd.recipe(project as never);
+    expect(project.job.colour).toMatchObject({ brightness: 0.2, saturation: 1.5, preset: 'warm' });
+    expect((project.job.timeline.tracks[0].clips[0] as { colour?: Record<string, unknown> }).colour).not.toHaveProperty(
+      'brightness',
+    );
+  });
+
+  test('the LUT import knows which grade it is importing into', () => {
+    const pick = vi.fn();
+    render(<Inspector job={jobWithGrades()} target={CLIP} onCommand={() => {}} onPickLut={pick} />);
+    fireEvent.click(button('inspector-tab-colour'));
+    fireEvent.click(button('inspector-colour-lut-import'));
+    expect(pick).toHaveBeenLastCalledWith('clip');
+    fireEvent.change(screen.getByTestId('inspector-colour-scope'), { target: { value: 'global' } });
+    fireEvent.click(button('inspector-colour-lut-import'));
+    expect(pick).toHaveBeenLastCalledWith('global');
+  });
+});
+
 describe('a selected item', () => {
   test('the keyframe editor starts on the item tab and adds a point', () => {
     const commands: InspectorCommand[] = [];
