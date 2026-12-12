@@ -66,7 +66,7 @@ def sample_frames(media, fps=DEFAULT_SAMPLE_FPS, width=DEFAULT_WIDTH, max_frames
            "-vf", "fps=%s,scale=%d:%d" % (_g(fps), scale_w, scale_h),
            "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
     size = scale_w * scale_h * FRAME_BYTES
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         for i in range(int(max_frames)):
             buf = proc.stdout.read(size)

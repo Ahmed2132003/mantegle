@@ -163,7 +163,8 @@ def rms_peaks(media, window=0.5, top=12, relative=1.5):
     af = "aresample=%d,asetnsamples=n=%d,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level" % (rate, n)
     try:
         r = subprocess.run([_c.FFMPEG, "-v", "info", "-nostdin", "-i", str(media), "-vn", "-af", af, "-f", "null", "-"],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, encoding="utf-8", errors="replace")
     except (OSError, ValueError, subprocess.SubprocessError):
         return []
     samples = parse_rms_metadata((r.stderr or "") + "\n" + (r.stdout or ""))

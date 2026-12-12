@@ -280,7 +280,8 @@ def measure_loudnorm(media):
     try:
         r = subprocess.run([_c.FFMPEG, "-v", "info", "-nostdin", "-i", str(media), "-vn",
                             "-af", "loudnorm=print_format=json", "-f", "null", "-"],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, encoding="utf-8", errors="replace")
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     text = (r.stderr or "") + "\n" + (r.stdout or "")

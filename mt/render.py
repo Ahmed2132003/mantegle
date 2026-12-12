@@ -561,13 +561,15 @@ def _grade_frame(image, raw, *, composite=False):
     # Global export runs on the finished yuv420p composite. Keep odd still sizes valid.
     pix = "yuv444p" if not composite or W % 2 or H % 2 else "yuv420p"
     vf = (f"format={pix}," if composite else "") + chain + ",format=rgb24"
-    proc = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-filter_threads", "1",
-                           "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{W}x{H}",
-                           "-i", "pipe:0", "-vf", vf, "-frames:v", "1", "-f", "rawvideo", "pipe:1"],
-                          input=image.tobytes(), capture_output=True)
-    if proc.returncode != 0 or len(proc.stdout) != W * H * 3:
-        raise ValueError("could not apply the still grade: " + proc.stderr.decode("utf-8", "replace")[-600:])
-    return Image.frombytes("RGB", image.size, proc.stdout)
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-filter_threads", "1",
+           "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{W}x{H}",
+           "-i", "pipe:0", "-vf", vf, "-frames:v", "1", "-f", "rawvideo", "pipe:1"]
+    # run(input=...) uses its own implicit pipe and rejects an explicit stdin.
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        pixels, errors = proc.communicate(image.tobytes())
+    if proc.returncode != 0 or len(pixels) != W * H * 3:
+        raise ValueError("could not apply the still grade: " + errors.decode("utf-8", "replace")[-600:])
+    return Image.frombytes("RGB", image.size, pixels)
 
 
 def _clip_video(tag, clip, track, idx, fps_s, scale, fmt):
@@ -761,7 +763,8 @@ def _transition_frame(tl, t, info, box):
     n = int(math.floor(t * float(fps) + 1e-7))
     graph += f";[{picture}]fps={rate},select=gte(n\\,{n})[snapshot]"
     result = subprocess.run(cmd + ["-filter_complex", graph, "-map", "[snapshot]", "-frames:v", "1", "-threads", "1",
-                                   "-f", "image2pipe", "-c:v", "png", "pipe:1"], capture_output=True)
+                                   "-f", "image2pipe", "-c:v", "png", "pipe:1"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode or not result.stdout:
         raise ValueError("could not render the transition frame: " + result.stderr.decode("utf-8", "replace")[-600:])
     import io
@@ -1197,7 +1200,8 @@ def _frame_at(video, t):
     os.close(fd)
     try:
         r = subprocess.run([FFMPEG, "-y", "-hide_banner", "-loglevel", "error", "-ss", "%.3f" % max(0.0, float(t)),
-                            "-i", str(video), "-frames:v", "1", png], capture_output=True)
+                            "-i", str(video), "-frames:v", "1", png],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         return Image.open(png).convert("RGB").copy() if r.returncode == 0 and os.path.getsize(png) > 0 else None
     except Exception:
         return None

@@ -89,6 +89,35 @@ def _selftest_p23a2(rec, quiet, feed, A, tmp):
     run_p23a2(rec)
 
 
+def _subprocess_spawns(tree, ast):
+    """Recognize conventional calls, module aliases and directly imported subprocess functions."""
+    spawn = {"run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput"}
+    modules, functions = {"subprocess"}, {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.asname or alias.name for alias in node.names if alias.name == "subprocess")
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            functions.update((alias.asname or alias.name, alias.name) for alias in node.names if alias.name in spawn)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id in modules and fn.attr in spawn:
+            yield node, fn.attr
+        elif isinstance(fn, ast.Name) and fn.id in functions:
+            yield node, functions[fn.id]
+
+
+def _explicit_spawn_handles(node, method, ast):
+    kw = {k.arg: k.value for k in node.keywords if k.arg}
+    # stdin/stdout/stderr=None inherits the process's handle. capture_output=False doesn't create pipes.
+    def explicit(key):
+        return key in kw and not (isinstance(kw[key], ast.Constant) and kw[key].value is None)
+    capture = isinstance(kw.get("capture_output"), ast.Constant) and kw["capture_output"].value is True
+    return method not in {"getoutput", "getstatusoutput"} and explicit("stdin") and (
+        (method == "run" and capture) or (explicit("stderr") and (method == "check_output" or explicit("stdout"))))
+
+
 @selftest_check("P23A: no subprocess spawn without explicit std handles")
 def _selftest_p23a_spawn(rec, quiet, feed, A, tmp):
     import ast as _ast
@@ -96,7 +125,6 @@ def _selftest_p23a_spawn(rec, quiet, feed, A, tmp):
     if not (BASE / "mt").is_dir() or not _SCRIPT.is_file():
         rec(name, "SKIP", "source files not available (frozen build)")
         return
-    spawn = ("run", "Popen", "call", "check_call", "check_output")
     files = [_SCRIPT] + sorted(p for p in (BASE / "mt").rglob("*.py") if "selftest" not in p.name)
     bad, unread, n = [], [], 0
     for f in files:
@@ -106,17 +134,23 @@ def _selftest_p23a_spawn(rec, quiet, feed, A, tmp):
         except (OSError, SyntaxError, ValueError) as e:
             unread.append(f"{rel}: {type(e).__name__}")
             continue
-        for node in _ast.walk(tree):
-            if not isinstance(node, _ast.Call):
-                continue
-            fn = node.func
-            if not (isinstance(fn, _ast.Attribute) and fn.attr in spawn and isinstance(fn.value, _ast.Name)
-                    and fn.value.id == "subprocess"):
-                continue
+        for node, method in _subprocess_spawns(tree, _ast):
             n += 1
-            kw = {k.arg for k in node.keywords if k.arg}
-            if "stdin" not in kw or not ("capture_output" in kw or {"stdout", "stderr"} <= kw):
+            if not _explicit_spawn_handles(node, method, _ast):
                 bad.append(f"{rel}:{node.lineno}")
+    sample = _ast.parse("""
+import subprocess as sp
+from subprocess import Popen as launch
+from subprocess import check_output
+sp.run(['x'], stdin=sp.DEVNULL, capture_output=True)
+sp.run(['x'], stdin=sp.DEVNULL, capture_output=False)
+launch(['x'], stdin=None, stdout=sp.PIPE, stderr=sp.PIPE)
+check_output(['x'], stdin=sp.DEVNULL, stderr=sp.PIPE)
+sp.getoutput('x')
+""")
+    got = [_explicit_spawn_handles(node, method, _ast) for node, method in _subprocess_spawns(sample, _ast)]
+    if got != [True, False, False, True, False]:
+        bad.append("guard regression: aliases or inherited handles were misclassified")
     if bad or unread:
         rec(name, "FAIL", "; ".join(bad + unread))
     else:

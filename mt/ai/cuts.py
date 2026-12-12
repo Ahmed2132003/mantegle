@@ -191,7 +191,8 @@ def detect_silences(media, silence_db=DEFAULTS["silence_db"], min_silence=DEFAUL
     cmd = [str(ff), "-hide_banner", "-nostdin", "-v", "info", "-i", str(p),
            "-af", "silencedetect=noise=%gdB:d=%g" % (float(silence_db), float(min_silence)), "-f", "null", "-"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, encoding="utf-8", errors="replace", timeout=900)
     except (OSError, subprocess.SubprocessError) as e:
         raise EngineError("SILENCE_FAILED", "ffmpeg could not run silencedetect: %s" % (e,), {"path": str(p)}) from e
     text = (r.stderr or "") + (r.stdout or "")
