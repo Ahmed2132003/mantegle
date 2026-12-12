@@ -2,20 +2,15 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import './i18n';
 import './styles/theme.css';
-import {
-  InspectorPanel,
-  MediaPanel,
-  MenuBar,
-  PreviewPanel,
-  TimelinePanel,
-} from './components/Panels';
+import { InspectorPanel, MediaPanel, MenuBar, PreviewPanel } from './components/Panels';
 import { Splitter, clamp } from './components/Splitter';
 import { RecoveryPrompt } from './components/RecoveryPrompt';
-import { handleMenuCommand, projectStore } from '../store';
+import { handleMenuCommand, projectStore, selectProject, useProjectStore } from '../store';
 import { PreviewPanel as LivePreviewPanel } from '../preview/PreviewPanel';
 import { isLivePreviewEnabled } from '../preview/previewSupport';
 import { createPlaybackClock } from '../preview/playbackClock';
 import { Timeline } from '../timeline/Timeline';
+import { TimelinePanelV2, timelineOf } from '../timeline/TimelinePanelV2';
 import { isTimelineEnabled } from '../timeline/timelineItems';
 import { CaptionsPanel, isCaptionsEnabled } from '../captions/CaptionsPanel';
 import { captionsIo, loadCaptionsManifest } from '../captions/captionsIo';
@@ -63,6 +58,8 @@ export function App() {
   const [brollOn] = useState(isBrollPanelEnabled);
   // Set only when the timeline is enabled; the live preview then shares this clock with it.
   const [clock] = useState(() => (isTimelineEnabled() ? createPlaybackClock() : undefined));
+  // A project with a multi-track timeline (P37+) gets the new editor; the P30 item timeline keeps projects that have none.
+  const hasTimeline = useProjectStore((s) => timelineOf(selectProject(s)?.job ?? null) !== null);
 
   // Project persistence: load the recent list and save any pending autosave when the window closes.
   useEffect(() => {
@@ -129,10 +126,10 @@ export function App() {
           label={t('splitter.timeline')}
           onChange={set('timeline')}
         />
-        {clock ? (
+        {!hasTimeline && clock ? (
           <Timeline clock={clock} style={{ height: timeline }} />
         ) : (
-          <TimelinePanel style={{ height: timeline }} />
+          <TimelinePanelV2 style={{ height: timeline }} />
         )}
         {captionsOn && (
           <CaptionsPanel

@@ -2,9 +2,10 @@
 // The inspector panels in jsdom: a click must produce the cfg command for that panel, the preview banner must flag the edits
 // the live preview cannot show, and the accurate-frame button must ask for the frame at the edit's first second.
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '../src/i18n';
-import { Inspector } from './Inspector';
+import { Inspector, InspectorConnected } from './Inspector';
+import { projectStore, selectionStore, createHistory } from '../store';
 import type { InspectorTarget } from './Inspector';
 import type { InspectorCommand } from './inspectorCommands';
 import { PREVIEW_NOTES, needsAccurateFrame } from './previewFlags';
@@ -121,6 +122,41 @@ describe('a selected item', () => {
       ({ left: 0, top: 0, width: 260, height: 96, right: 260, bottom: 96, x: 0, y: 0 }) as DOMRect;
     fireEvent.click(curve, { clientX: 130, clientY: 48 });
     expect(commands).toHaveLength(1);
+  });
+});
+
+describe('the app wiring (P44B)', () => {
+  test('the inspector follows the timeline selection and offers only items in its own list', () => {
+    projectStore.setState({
+      folder: 'C:/p',
+      history: createHistory({ version: 1, job: job(), ui: {}, media: [] }),
+      media: [],
+      warnings: [],
+      recovery: null,
+      dirty: false,
+      error: null,
+    });
+    selectionStore.getState().clear();
+    render(<InspectorConnected />);
+    // Nothing selected on the timeline yet: the panel says so, and the list offers the text item only.
+    expect(screen.getByTestId('inspector').textContent).toContain('Select a clip');
+    const picker = screen.getByTestId('inspector-target') as HTMLSelectElement;
+    const values = Array.from(picker.options).map((o) => o.value);
+    expect(values).toEqual(['', 'item:texts:0']);
+
+    // The timeline selects clip a -> the clip panels appear with no further interaction.
+    act(() => {
+      selectionStore.getState().select(['a']);
+    });
+    expect(screen.getByTestId('inspector-transitions')).toBeTruthy();
+    expect(screen.getByTestId('inspector-tab-speed')).toBeTruthy();
+
+    // Picking the text in the list switches the inspector to the keyframe editor.
+    fireEvent.change(picker, { target: { value: 'item:texts:0' } });
+    expect(screen.getByTestId('inspector-keyframes')).toBeTruthy();
+
+    selectionStore.getState().clear();
+    projectStore.setState({ folder: null, history: null });
   });
 });
 

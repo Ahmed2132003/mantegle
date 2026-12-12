@@ -38,6 +38,9 @@ export interface TimelineV2Props {
   onFlags?(f: TrackFlagMap): void;
   /** Runs one command (the app passes projectStore.edit; a test passes a spy). */
   onCommand(cmd: TimelineCommand): void;
+  /** Controlled selection (P44B): the app keeps it so the inspector can follow it. Omit for the internal one. */
+  selection?: readonly string[];
+  onSelection?(ids: readonly string[]): void;
 }
 
 export function TimelineV2({
@@ -52,6 +55,8 @@ export function TimelineV2({
   onView,
   onFlags,
   onCommand,
+  selection: controlledSelection,
+  onSelection,
 }: TimelineV2Props) {
   const { t } = useTranslation();
   const duration = useMemo(() => Math.max(TL.duration(timeline), 0.1), [timeline]);
@@ -64,7 +69,16 @@ export function TimelineV2({
     },
     [onView],
   );
-  const [selection, setSelection] = useState<string[]>([]);
+  const [ownSelection, setOwnSelection] = useState<readonly string[]>([]);
+  const selection = controlledSelection ?? ownSelection;
+  const setSelection = useCallback(
+    (update: readonly string[] | ((cur: readonly string[]) => readonly string[])) => {
+      const next = typeof update === 'function' ? update(selection) : update;
+      if (controlledSelection === undefined) setOwnSelection(next);
+      onSelection?.(next);
+    },
+    [controlledSelection, onSelection, selection],
+  );
   const drag = useRef<{ clipId: string; mode: DragMode; x0: number; moved: boolean } | null>(null);
   const lanesHeight = timeline.tracks.length * LANE_HEIGHT;
   const range = visibleRange(v, width, duration);
@@ -94,7 +108,7 @@ export function TimelineV2({
     }
     const clipId = hit.clip.id;
     const mode: DragMode = hit.zone ?? 'move';
-    setSelection((sel) => (e.shiftKey ? toggleSelection({ ids: sel }, clipId, true).ids : [clipId]));
+    setSelection((sel) => (e.shiftKey ? toggleSelection({ ids: [...sel] }, clipId, true).ids : [clipId]));
     let last = x;
     const move = (ev: PointerEvent | MouseEvent): void => {
       const dx = ev.clientX - last;
@@ -184,7 +198,7 @@ export function TimelineV2({
                   type="button"
                   data-testid={`timeline-v2-mute-${track.id}`}
                   aria-pressed={f.muted}
-                  title={t('timelineV2.mute')}
+                  title={t('panel.timelineV2.mute')}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => onFlags?.(toggleFlag(flags, track.id, 'muted'))}
                 >
@@ -194,7 +208,7 @@ export function TimelineV2({
                   type="button"
                   data-testid={`timeline-v2-lock-${track.id}`}
                   aria-pressed={f.locked}
-                  title={t('timelineV2.lock')}
+                  title={t('panel.timelineV2.lock')}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => onFlags?.(toggleFlag(flags, track.id, 'locked'))}
                 >
@@ -234,13 +248,13 @@ export function TimelineV2({
           −
         </button>
         <button type="button" data-testid="timeline-v2-fit" onClick={() => setView(zoomToFit(duration, width))}>
-          {t('timelineV2.fit')}
+          {t('panel.timelineV2.fit')}
         </button>
         <button type="button" data-testid="timeline-v2-split" onClick={onSplit}>
-          {t('timelineV2.split')}
+          {t('panel.timelineV2.split')}
         </button>
         <button type="button" data-testid="timeline-v2-ripple-delete" onClick={onRippleDelete}>
-          {t('timelineV2.rippleDelete')}
+          {t('panel.timelineV2.rippleDelete')}
         </button>
       </div>
     </div>

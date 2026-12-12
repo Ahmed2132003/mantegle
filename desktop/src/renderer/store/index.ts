@@ -8,6 +8,7 @@ export * from './commandStack';
 export * from './mediaStore';
 export * from './projectStore';
 export * from './menuCommands';
+export * from './selectionStore';
 
 /** The app-wide project store; talks to the main process through window.mantegleProject. */
 export const projectStore = createProjectStore({ api: () => window.mantegleProject });

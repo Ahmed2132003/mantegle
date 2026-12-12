@@ -4,9 +4,11 @@
 // `Inspector` is the presentation half: it reads the job it is given, and every change leaves as ONE cfg command through
 // onCommand (the app passes projectStore.edit, so each change is one undo step). `InspectorConnected` wires it to the project
 // store, the file picker (for a LUT) and the engine's still renderer.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { selectProject, projectStore, useProjectStore } from '../store';
+import { useStore } from 'zustand';
+import { selectProject, projectStore, selectionStore, useProjectStore } from '../store';
+import type { SelectionTarget } from '../store/selectionStore';
 import type { Timeline } from '../../engine-ts/timeline';
 import type { ProjectState } from '../store';
 import { createStillRequester } from '../preview/previewSupport';
@@ -23,10 +25,8 @@ import type { InspectorEdit } from './previewFlags';
 import { cleanTracks } from './keyframes';
 import type { KeyTracks } from './keyframes';
 
-export type InspectorTarget =
-  | { kind: 'clip'; clipId: string }
-  | { kind: 'item'; itemKind: ItemKind; index: number }
-  | null;
+/** The selection lives in the selection store (P44B), so the timeline and the inspector agree on it. */
+export type InspectorTarget = SelectionTarget;
 
 type Tab = 'transitions' | 'speed' | 'colour' | 'keyframes';
 
@@ -243,7 +243,6 @@ export function InspectorConnected() {
   const { t } = useTranslation();
   const project = useProjectStore((s: ProjectState) => selectProject(s));
   const folder = useProjectStore((s: ProjectState) => s.folder);
-  const [target, setTarget] = useState<InspectorTarget>(null);
   const [still, setStill] = useState<StillView>({ status: 'idle' });
   const [lutError, setLutError] = useState<string | null>(null);
   const requester = useRef<ReturnType<typeof createStillRequester> | null>(null);
@@ -264,11 +263,11 @@ export function InspectorConnected() {
   }
 
   const job = project?.job ?? null;
+  // The timeline owns the selection (P44B) and the inspector follows it. The item list stays as the way to reach a text or an
+  // element, because the clip timeline does not select those.
+  const target = useStore(selectionStore, (s) => s.target) as InspectorTarget;
   const options = useMemo(() => buildOptions(job), [job]);
-
-  useEffect(() => {
-    if (target === null && options.length > 0) setTarget(parseTarget(options[0].value));
-  }, [options, target]);
+  const setTarget = (next: InspectorTarget): void => selectionStore.getState().setTarget(next);
 
   const onCommand = useCallback((cmd: InspectorCommand) => {
     projectStore.getState().edit(cmd.recipe, { label: cmd.label, mergeKey: cmd.mergeKey });
@@ -308,7 +307,7 @@ export function InspectorConnected() {
       {options.length > 0 ? (
         <select
           data-testid="inspector-target"
-          aria-label={t('inspector.target')}
+          aria-label={t('inspector.itemPick')}
           value={targetValue(target)}
           style={{ maxWidth: '100%' }}
           onChange={(e) => {
@@ -317,6 +316,7 @@ export function InspectorConnected() {
             setTarget(parseTarget(e.target.value));
           }}
         >
+          <option value="">{t('inspector.itemPickNone')}</option>
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
@@ -342,16 +342,10 @@ interface Option {
   label: string;
 }
 
-/** Every clip on the timeline and every text/element, so the inspector works before the timeline UI is mounted. */
+/** The texts and elements of the job: the timeline selects clips, so these need their own way in. */
 function buildOptions(job: Record<string, unknown> | null): Option[] {
   const out: Option[] = [];
   if (!job) return out;
-  const timeline = job['timeline'] as { tracks?: Array<{ id: string; kind: string; clips?: Array<{ id: string }> }> } | null;
-  for (const track of timeline?.tracks ?? []) {
-    for (const clip of track.clips ?? []) {
-      out.push({ value: `clip:${clip.id}`, label: `${track.id} / ${clip.id}` });
-    }
-  }
   for (const kind of ['texts', 'elements'] as const) {
     const list = job[kind];
     if (!Array.isArray(list)) continue;

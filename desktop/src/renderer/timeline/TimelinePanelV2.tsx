@@ -1,0 +1,108 @@
+// The app's timeline panel (P44B): the multi-track timeline (P43B) wired to the project store and the editor selection.
+// Everything the component needs comes from the stores, so a click on a clip is what the inspector shows; the panel is also
+// the place the playhead, the markers and the per-lane mute/lock live while the app is open.
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useStore } from 'zustand';
+import type { Timeline as TimelineModel } from '../../engine-ts/timeline';
+import { projectStore, selectProject, selectionStore, useProjectStore } from '../store';
+import type { TimelineCommand } from '../store/timelineCommands';
+import { TimelineV2 } from './TimelineV2';
+import { addMarker } from './trackEdit';
+import type { Marker } from './trackEdit';
+
+export const RULER_ALLOWANCE = 24;
+
+/** The project's multi-track timeline, or null when the job has none yet. */
+export function timelineOf(job: Record<string, unknown> | null): TimelineModel | null {
+  const raw = job?.['timeline'];
+  if (!raw || typeof raw !== 'object') return null;
+  const tl = raw as TimelineModel;
+  return Array.isArray(tl.tracks) ? tl : null;
+}
+
+export interface TimelinePanelV2Props {
+  style?: CSSProperties;
+  /** Overrides for tests; the app uses the stores. */
+  width?: number;
+}
+
+export function TimelinePanelV2({ style, width: fixedWidth }: TimelinePanelV2Props) {
+  const { t } = useTranslation();
+  const project = useProjectStore(selectProject);
+  const timeline = timelineOf(project?.job ?? null);
+  const selected = useStore(selectionStore, (s) => s.selected);
+  const playhead = useStore(selectionStore, (s) => s.playhead);
+  const markers = useStore(selectionStore, (s) => s.markers);
+  const flags = useStore(selectionStore, (s) => s.flags);
+  const body = useRef<HTMLDivElement | null>(null);
+  const [measured, setMeasured] = useState(fixedWidth ?? 800);
+
+  useEffect(() => {
+    if (fixedWidth !== undefined) return undefined;
+    const el = body.current;
+    if (!el) return undefined;
+    const measure = (): void => setMeasured(Math.max(120, Math.round(el.clientWidth)));
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fixedWidth]);
+
+  const onCommand = (cmd: TimelineCommand): void => {
+    projectStore.getState().edit(cmd.recipe, { label: cmd.label, mergeKey: cmd.mergeKey });
+  };
+
+  return (
+    <section
+      className="panel panel--timeline"
+      data-testid="timeline-panel"
+      aria-label={t('panel.timeline')}
+      style={style}
+    >
+      <div className="panel__title">{t('panel.timeline')}</div>
+      <div ref={body} className="panel__body" style={{ padding: 0, overflow: 'hidden' }}>
+        {timeline ? (
+          <>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '2px 6px', fontSize: 11 }}>
+              <span data-testid="timeline-panel-playhead">{playhead.toFixed(2)}s</span>
+              <button
+                type="button"
+                data-testid="timeline-panel-add-marker"
+                onClick={() => {
+                  const next: Marker[] = addMarker([...markers], playhead);
+                  selectionStore.getState().setMarkers(next);
+                }}
+              >
+                {t('panel.timelineV2.addMarker')}
+              </button>
+              <span style={{ opacity: 0.7 }}>{t('panel.timelineV2.tracks', { n: timeline.tracks.length })}</span>
+            </div>
+            <TimelineV2
+              timeline={timeline}
+              width={measured}
+              height={Math.max(RULER_ALLOWANCE, ((style?.height as number | undefined) ?? 200) - 40)}
+              playhead={playhead}
+              markers={markers}
+              flags={flags}
+              selection={selected}
+              onSelection={(ids) => selectionStore.getState().select(ids)}
+              onSeek={(t) => selectionStore.getState().setPlayhead(t)}
+              onFlags={(f) => selectionStore.getState().setFlags(f)}
+              onCommand={onCommand}
+            />
+          </>
+        ) : (
+          <div data-testid="timeline-panel-empty" style={{ padding: '6px 8px' }}>
+            {t('panel.timelineV2.empty')}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
