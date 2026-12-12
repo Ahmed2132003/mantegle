@@ -112,7 +112,8 @@ def _validate(cfg):
         msg = err.message if len(err.message) <= 200 else err.message[:197] + "..."
         issues.append(Issue(_path(err.absolute_path), {"type": "WRONG_TYPE"}.get(err.validator, "INVALID_VALUE"), msg))
     issues = issues + _template_issues(cfg, jsonschema)
-    return issues + _edl_issues(cfg, {i.path for i in issues})
+    seen = {i.path for i in issues}
+    return issues + _edl_issues(cfg, seen) + _timeline_issues(cfg, seen)
 
 
 def _validator(fname, jsonschema):
@@ -168,6 +169,23 @@ def _edl_issues(cfg, seen):
             seen.add(full)
             out.append(Issue(full, code, msg))
     return out
+
+
+def _timeline_issues(cfg, seen):
+    """cfg["timeline"] (P37) checks the JSON schema cannot express: duplicate ids, unknown track kinds, reversed /
+    too-short ranges, bad speeds and overlapping clips on a track (rules: mt.timeline). Errors. Absent / null timeline =
+    the legacy single video = no issue; paths the schema already reported are skipped."""
+    if cfg.get("timeline") is None:
+        return []
+    from mt.timeline import TimelineError, normalise
+    try:
+        normalise(cfg["timeline"])
+    except TimelineError as e:
+        path = "timeline" if e.code in ("BAD_TIMELINE", "BAD_VERSION", "BAD_TRACKS") else "timeline.tracks"
+        if path in seen:
+            return []
+        return [Issue(path, e.code, str(e))]
+    return []
 
 
 def validate_job(cfg):

@@ -1,0 +1,363 @@
+"""mt.timeline - P37: the multi-track timeline model. Pure data: no rendering, no ffmpeg, no files.
+
+SHAPE.
+    cfg["timeline"] = {"version": 1,
+                       "tracks": [{"id": "v1", "kind": "video" | "audio" | "image",
+                                   "clips": [{"id": "c1", "src": "a.mp4",
+                                              "in": 0.0, "out": 4.0,        # SOURCE seconds
+                                              "start": 0.0,                 # TIMELINE seconds
+                                              "speed": 1.0,
+                                              "transitions": {"in": {...}, "out": {...}}?}]}]}
+A clip plays (out - in) / speed timeline seconds starting at `start`. Times are half-open [start, start + length).
+
+INVARIANTS (normalise() enforces all of them and never repairs silently):
+  1. version 1, tracks a list, each track {id, kind, clips}; ids unique across the whole timeline.
+  2. kind in TRACK_KINDS.
+  3. every clip: src non-empty, in >= 0, out > in, out - in >= MIN_CLIP, 0 < speed <= MAX_SPEED, start >= 0.
+  4. clips of one track may not overlap; they are returned sorted by start.
+  5. transitions are passed through untouched (P38 owns their meaning).
+
+LEGACY. `from_cfg(cfg, duration)` wraps a job that has no cfg["timeline"] into one video track with one clip, so every
+operation works on old projects too. `to_cfg(timeline)` gives the value to store. With cfg["timeline"] absent the renderer
+never sees this module, so every existing job renders the same bytes.
+
+EDL RELATION. The EDL (P27) is a single-track, gapless, source-time view: the kept ranges played back to back. A timeline
+track is a placed, possibly gapped view. `edl_from_timeline(timeline, track_id)` derives the EDL of one track - the clips in
+start order, each contributing [in, out) at its own speed - which is what a renderer that only speaks EDL can consume. The
+converse is not unique (an EDL has no gaps), which is why the timeline is the model and the EDL is the derived view.
+
+OPERATIONS are pure: each returns a NEW timeline and raises TimelineError(code, message) instead of repairing input.
+  place(timeline, track_id, clip)              add a clip (no overlap)
+  trim(timeline, clip_id, side, delta)         'in' or 'out', source seconds; 'in' also moves the clip's start
+  split(timeline, clip_id, at)                 split at a TIMELINE second
+  move(timeline, clip_id, start, track_id=None) move within or across tracks
+  ripple(timeline, clip_id, delta)             shift everything after this clip on its track (closing/opening a gap)
+  resolve_overlaps(timeline, strategy)         'push' (default) | 'trim' | 'drop', deterministic
+  duration(timeline)                           the longest track, in timeline seconds
+  clip_at(timeline, track_id, t)               the clip playing at timeline time t, or None
+  edl_from_timeline(timeline, track_id)        {"segments": [{src_in, src_out, speed}]} for that track
+  upgrade_cfg(cfg, duration)                   the migration: cfg with cfg["timeline"] filled from the legacy video
+
+Public: MODEL_VERSION, MIN_CLIP, MAX_SPEED, TRACK_KINDS, TimelineError, normalise, is_legacy, from_cfg, to_cfg,
+upgrade_cfg,
+empty_timeline, duration, clip_at, edl_from_timeline, place, trim, split, move, ripple, resolve_overlaps, find_clip.
+"""
+import copy
+import math
+
+MODEL_VERSION = 1
+MIN_CLIP = 0.04          # source seconds; a shorter clip is an error, not something to repair
+MAX_SPEED = 100.0
+TRACK_KINDS = ("video", "audio", "image")
+EPS = 1e-6
+
+
+class TimelineError(ValueError):
+    """Invalid input or an operation that would break an invariant. `code` is stable and machine-readable."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _num(v, name, lo=None, hi=None):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+        raise TimelineError("BAD_NUMBER", "%s must be a finite number" % name)
+    x = float(v)
+    if lo is not None and x < lo:
+        raise TimelineError("OUT_OF_RANGE", "%s must be >= %s" % (name, lo))
+    if hi is not None and x > hi:
+        raise TimelineError("OUT_OF_RANGE", "%s must be <= %s" % (name, hi))
+    return x
+
+
+def clip_length(clip):
+    """Timeline seconds a clip covers."""
+    return (float(clip["out"]) - float(clip["in"])) / float(clip.get("speed", 1.0) or 1.0)
+
+
+def clip_end(clip):
+    return float(clip["start"]) + clip_length(clip)
+
+
+def empty_timeline():
+    return {"version": MODEL_VERSION, "tracks": []}
+
+
+def _clean_clip(raw, track_id, seen_ids):
+    if not isinstance(raw, dict):
+        raise TimelineError("BAD_CLIP", "a clip must be an object")
+    cid = raw.get("id")
+    if not isinstance(cid, str) or cid == "":
+        raise TimelineError("BAD_ID", "a clip needs a non-empty string id")
+    if cid in seen_ids:
+        raise TimelineError("DUPLICATE_ID", "clip id %r is used twice" % cid)
+    seen_ids.add(cid)
+    src = raw.get("src")
+    if not isinstance(src, str) or src == "":
+        raise TimelineError("BAD_SRC", "clip %r needs a src" % cid)
+    a = _num(raw.get("in"), "clip %r in" % cid, 0.0)
+    b = _num(raw.get("out"), "clip %r out" % cid)
+    if b <= a:
+        raise TimelineError("REVERSED", "clip %r has out <= in" % cid)
+    if b - a < MIN_CLIP - EPS:
+        raise TimelineError("TOO_SHORT", "clip %r is shorter than %.3fs of source" % (cid, MIN_CLIP))
+    speed = _num(raw.get("speed", 1.0), "clip %r speed" % cid, EPS, MAX_SPEED)
+    start = _num(raw.get("start", 0.0), "clip %r start" % cid, 0.0)
+    out = {"id": cid, "src": src, "in": a, "out": b, "start": start, "speed": speed}
+    if raw.get("transitions") is not None:
+        out["transitions"] = copy.deepcopy(raw["transitions"])
+    return out
+
+
+def normalise(raw):
+    """Validate a timeline and return a clean copy with the clips sorted by start. Raises TimelineError."""
+    if not isinstance(raw, dict):
+        raise TimelineError("BAD_TIMELINE", "the timeline must be an object")
+    version = raw.get("version", MODEL_VERSION)
+    if version != MODEL_VERSION:
+        raise TimelineError("BAD_VERSION", "unsupported timeline version %r" % (version,))
+    tracks = raw.get("tracks")
+    if not isinstance(tracks, (list, tuple)):
+        raise TimelineError("BAD_TRACKS", "tracks must be a list")
+    seen_ids = set()
+    seen_tracks = set()
+    out_tracks = []
+    for t in tracks:
+        if not isinstance(t, dict):
+            raise TimelineError("BAD_TRACK", "a track must be an object")
+        tid = t.get("id")
+        if not isinstance(tid, str) or tid == "":
+            raise TimelineError("BAD_ID", "a track needs a non-empty string id")
+        if tid in seen_tracks:
+            raise TimelineError("DUPLICATE_ID", "track id %r is used twice" % tid)
+        seen_tracks.add(tid)
+        kind = t.get("kind")
+        if kind not in TRACK_KINDS:
+            raise TimelineError("BAD_KIND", "track %r has an unknown kind %r" % (tid, kind))
+        clips = t.get("clips", [])
+        if not isinstance(clips, (list, tuple)):
+            raise TimelineError("BAD_CLIPS", "track %r clips must be a list" % tid)
+        clean = sorted((_clean_clip(c, tid, seen_ids) for c in clips), key=lambda c: (c["start"], c["id"]))
+        for a, b in zip(clean, clean[1:]):
+            if b["start"] < clip_end(a) - EPS:
+                raise TimelineError("OVERLAP", "track %r: clips %r and %r overlap" % (tid, a["id"], b["id"]))
+        out_tracks.append({"id": tid, "kind": kind, "clips": clean})
+    return {"version": MODEL_VERSION, "tracks": out_tracks}
+
+
+def is_legacy(cfg):
+    return not isinstance((cfg or {}).get("timeline"), dict)
+
+
+def from_cfg(cfg, duration=None, track_id="v1", clip_id="clip1"):
+    """The timeline of a job: cfg["timeline"] when present, else the legacy single video wrapped in one track."""
+    cfg = cfg or {}
+    if isinstance(cfg.get("timeline"), dict):
+        return normalise(cfg["timeline"])
+    video = cfg.get("video")
+    if not isinstance(video, str) or video == "":
+        return empty_timeline()
+    if duration is None or float(duration) <= 0:
+        raise TimelineError("NO_DURATION", "wrapping the legacy video needs the clip duration")
+    return normalise({"version": MODEL_VERSION,
+                      "tracks": [{"id": track_id, "kind": "video",
+                                  "clips": [{"id": clip_id, "src": video, "in": 0.0, "out": float(duration),
+                                             "start": 0.0, "speed": 1.0}]}]})
+
+
+def to_cfg(timeline):
+    """The value to store in a job (a clean copy)."""
+    return normalise(timeline)
+
+
+def upgrade_cfg(cfg, duration=None):
+    """The migration: a copy of a job with cfg["timeline"] filled in from its legacy video. Idempotent - a job that
+    already has a timeline is returned unchanged, so running it twice gives the same job. A job with no video, or one
+    whose source length is unknown (duration=None: mt.engine.media.probe supplies it), is also returned unchanged rather
+    than wrapped with a guessed length."""
+    cfg = cfg or {}
+    out = copy.deepcopy(cfg)
+    if isinstance(cfg.get("timeline"), dict):
+        return out
+    if not isinstance(cfg.get("video"), str) or cfg.get("video") == "":
+        return out
+    if duration is None or float(duration) <= 0:
+        return out
+    out["timeline"] = from_cfg(cfg, duration)
+    return out
+
+
+# ---- queries -----------------------------------------------------------------------------------------------------------------
+def find_clip(timeline, clip_id):
+    """-> (track, clip) or raises NOT_FOUND."""
+    for track in timeline.get("tracks", []):
+        for clip in track.get("clips", []):
+            if clip["id"] == clip_id:
+                return track, clip
+    raise TimelineError("NOT_FOUND", "no clip with id %r" % clip_id)
+
+
+def find_track(timeline, track_id):
+    for track in timeline.get("tracks", []):
+        if track["id"] == track_id:
+            return track
+    raise TimelineError("NOT_FOUND", "no track with id %r" % track_id)
+
+
+def duration(timeline):
+    """The longest track in timeline seconds (0.0 for an empty timeline)."""
+    return max([clip_end(c) for t in timeline.get("tracks", []) for c in t.get("clips", [])] or [0.0])
+
+
+def clip_at(timeline, track_id, t):
+    """The clip playing at timeline time t on that track, or None (half-open ranges: a clip on a boundary belongs to the
+    one that starts there)."""
+    try:
+        track = find_track(timeline, track_id)
+    except TimelineError:
+        return None
+    for clip in track.get("clips", []):
+        if clip["start"] - EPS <= t < clip_end(clip) - EPS:
+            return clip
+    return None
+
+
+def edl_from_timeline(timeline, track_id=None):
+    """The EDL view of one track (the first video track by default): clips in start order, each [in, out) at its speed.
+    Gaps are not represented - an EDL is gapless - which is why this is a derived view, not the model."""
+    tracks = timeline.get("tracks", [])
+    if track_id is None:
+        track_id = next((t["id"] for t in tracks if t["kind"] == "video"), tracks[0]["id"] if tracks else None)
+    if track_id is None:
+        return {"segments": []}
+    track = find_track(timeline, track_id)
+    return {"segments": [{"src_in": c["in"], "src_out": c["out"], "speed": c["speed"]}
+                         for c in sorted(track["clips"], key=lambda c: (c["start"], c["id"]))]}
+
+
+# ---- operations --------------------------------------------------------------------------------------------------------------
+def _with_clips(timeline, track_id, clips):
+    """A copy of the timeline with one track's clip list replaced."""
+    out = copy.deepcopy(timeline)
+    find_track(out, track_id)["clips"] = clips
+    return normalise(out)
+
+
+def place(timeline, track_id, clip):
+    """Adds a clip to a track. Overlap with a clip already there is an error (see resolve_overlaps)."""
+    track = find_track(timeline, track_id)
+    clips = list(track.get("clips", [])) + [copy.deepcopy(clip)]
+    return _with_clips(timeline, track_id, clips)
+
+
+def trim(timeline, clip_id, side, delta):
+    """Trims a clip's source range by `delta` seconds (positive = shorter on that side). Trimming 'in' moves the clip's
+    timeline start so the picture does not jump."""
+    if side not in ("in", "out"):
+        raise TimelineError("BAD_SIDE", "side must be 'in' or 'out'")
+    track, clip = find_clip(timeline, clip_id)
+    d = _num(delta, "delta")
+    new = copy.deepcopy(clip)
+    if side == "in":
+        new["in"] = clip["in"] + d
+        new["start"] = clip["start"] + d / clip["speed"]
+    else:
+        new["out"] = clip["out"] - d
+    if new["out"] - new["in"] < MIN_CLIP - EPS:
+        raise TimelineError("TOO_SHORT", "trimming %r would leave less than %.3fs" % (clip_id, MIN_CLIP))
+    if new["start"] < -EPS:
+        raise TimelineError("OUT_OF_RANGE", "trimming %r would start before zero" % clip_id)
+    clips = [new if c["id"] == clip_id else c for c in track["clips"]]
+    return _with_clips(timeline, track["id"], clips)
+
+
+def split(timeline, clip_id, at):
+    """Splits a clip at a TIMELINE second strictly inside it. The two halves keep the source continuity."""
+    track, clip = find_clip(timeline, clip_id)
+    t = _num(at, "at")
+    start, end = clip["start"], clip_end(clip)
+    if not (start + MIN_CLIP / clip["speed"] - EPS <= t <= end - MIN_CLIP / clip["speed"] + EPS):
+        raise TimelineError("OUT_OF_RANGE", "split point %.3f is not inside clip %r" % (t, clip_id))
+    cut_src = clip["in"] + (t - start) * clip["speed"]
+    left = {**copy.deepcopy(clip), "out": cut_src}
+    right = {**copy.deepcopy(clip), "id": "%s.2" % clip_id, "in": cut_src, "start": t}
+    base = clip_id
+    n = 2
+    ids = {c["id"] for tr in timeline["tracks"] for c in tr["clips"]}
+    while right["id"] in ids:
+        n += 1
+        right["id"] = "%s.%d" % (base, n)
+    clips = []
+    for c in track["clips"]:
+        if c["id"] == clip_id:
+            clips.extend([left, right])
+        else:
+            clips.append(c)
+    return _with_clips(timeline, track["id"], clips)
+
+
+def move(timeline, clip_id, start, track_id=None):
+    """Moves a clip to a new timeline start, optionally on another track of the same kind."""
+    track, clip = find_clip(timeline, clip_id)
+    s = _num(start, "start", 0.0)
+    target_id = track_id or track["id"]
+    target = find_track(timeline, target_id)
+    if target["id"] != track["id"] and target["kind"] != track["kind"]:
+        raise TimelineError("KIND_MISMATCH", "cannot move a %s clip to a %s track" % (track["kind"], target["kind"]))
+    moved = {**copy.deepcopy(clip), "start": s}
+    if target["id"] == track["id"]:
+        clips = [moved if c["id"] == clip_id else c for c in track["clips"]]
+        return _with_clips(timeline, track["id"], clips)
+    src_clips = [c for c in track["clips"] if c["id"] != clip_id]
+    dst_clips = list(target["clips"]) + [moved]
+    out = _with_clips(timeline, track["id"], src_clips)
+    return _with_clips(out, target["id"], dst_clips)
+
+
+def ripple(timeline, clip_id, delta):
+    """Shifts every clip that starts at or after this clip's END on the same track by `delta` (negative closes a gap)."""
+    track, clip = find_clip(timeline, clip_id)
+    d = _num(delta, "delta")
+    end = clip_end(clip)
+    clips = []
+    for c in track["clips"]:
+        if c["start"] >= end - EPS and c["id"] != clip_id:
+            moved = {**copy.deepcopy(c), "start": c["start"] + d}
+            if moved["start"] < -EPS:
+                raise TimelineError("OUT_OF_RANGE", "ripple would push %r before zero" % c["id"])
+            clips.append(moved)
+        else:
+            clips.append(copy.deepcopy(c))
+    return _with_clips(timeline, track["id"], clips)
+
+
+def resolve_overlaps(timeline, strategy="push"):
+    """Makes every track non-overlapping. 'push' (default) moves the later clip to the previous one's end, 'trim' cuts the
+    earlier clip so the later one can start where it does, 'drop' removes the later clip. Deterministic."""
+    if strategy not in ("push", "trim", "drop"):
+        raise TimelineError("BAD_STRATEGY", "strategy must be push, trim or drop")
+    out = copy.deepcopy(timeline)
+    for track in out["tracks"]:
+        clips = sorted(track.get("clips", []), key=lambda c: (c["start"], c["id"]))
+        kept = []
+        for c in clips:
+            if not kept:
+                kept.append(c)
+                continue
+            prev = kept[-1]
+            if c["start"] >= clip_end(prev) - EPS:
+                kept.append(c)
+                continue
+            if strategy == "push":
+                kept.append({**c, "start": clip_end(prev)})
+            elif strategy == "trim":
+                room = (c["start"] - prev["start"]) * prev["speed"]
+                if prev["in"] + room >= prev["in"] + MIN_CLIP - EPS:
+                    prev["out"] = prev["in"] + room
+                    kept.append(c)
+                else:
+                    kept.append({**c, "start": clip_end(prev)})
+            # 'drop': the later clip disappears
+        track["clips"] = kept
+    return normalise(out)

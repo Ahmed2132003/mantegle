@@ -4574,6 +4574,12 @@ def _check_p27_edl(rec, quiet, feed, A, tmp):
     from mt.engine.edl_selftest import run_p27
     run_p27(rec)
 
+@selftest_check("P37: multi-track timeline model (tracks/clips, legacy wrap, migration, place/trim/split/move/ripple/resolve, EDL view)")
+def _check_p37_timeline(rec, quiet, feed, A, tmp):
+    from mt.engine.timeline2_selftest import run_p37
+    run_p37(rec)
+
+
 @selftest_check("P29: silence and filler cut suggestions (parser, fillers, pad/merge, apply_cuts, RPC)")
 def _check_p29_cuts(rec, quiet, feed, A, tmp):
     from mt.engine.cuts_selftest import run_p29
