@@ -34,6 +34,7 @@ export interface RpcMethods {
       ffmpeg: unknown;
     };
   };
+  probe_stabilisation: { params: void; result: { available: boolean; reason: 'ffmpeg_missing' | 'filters_missing' | null } };
   list_templates: { params: { include_saved?: boolean }; result: { templates: unknown[] } };
   get_manifest: { params: { template_id: number | string }; result: Obj };
   get_schema: {
@@ -189,6 +190,7 @@ export type RpcMethodName = keyof RpcMethods;
 export const RPC_METHODS = [
   'hello',
   'list_templates',
+  'probe_stabilisation',
   'get_manifest',
   'get_schema',
   'validate',

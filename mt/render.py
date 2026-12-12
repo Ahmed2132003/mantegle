@@ -330,17 +330,17 @@ def vidstab_available():
     instead of failing a render."""
     if _VIDSTAB:
         return _VIDSTAB[0]
+    r = subprocess.run([FFMPEG, "-hide_banner", "-filters"], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, timeout=8) if FFMPEG else None
     ok = False
-    try:
-        r = subprocess.run([FFMPEG, "-hide_banner", "-filters"], stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True)
-        listing = (r.stdout or "") if r.returncode == 0 else ""
+    if r is not None:
+        if r.returncode != 0:
+            raise OSError("could not query FFmpeg filters")
+        listing = r.stdout or ""
         # the listing has one filter per line (" ... vidstabdetect V->V ..."); "-h filter=X" is useless here because ffmpeg
         # prints "Unknown filter 'X'" to stdout and still exits 0.
         names = {line.split()[1] for line in listing.splitlines() if len(line.split()) > 2 and "->" in line}
         ok = {"vidstabdetect", "vidstabtransform"} <= names
-    except Exception:
-        ok = False
     _VIDSTAB.append(ok)
     return ok
 
@@ -357,7 +357,12 @@ def prepare_stabilisation(cfg, tmpdir):
     wanted = [c for t in tl["tracks"] if t["kind"] == "video" for c in t["clips"] if c.get("stabilise")]
     if not wanted:
         return 0
-    if not vidstab_available():
+    try:
+        available = vidstab_available()
+    except (OSError, subprocess.SubprocessError):
+        _warn("could not check FFmpeg for stabilisation - those clips render unstabilised")
+        return 0
+    if not available:
         _warn("stabilisation was requested but this ffmpeg has no vidstab filters - those clips render unstabilised")
         return 0
     prepared = {}

@@ -316,6 +316,20 @@ def _hello(srv, p):
             "methods": sorted(REGISTRY), "ffmpeg": bool(common.FFMPEG and common.FFPROBE)}
 
 
+@rpc_method("probe_stabilisation", slow=True)
+def _probe_stabilisation(srv, p):
+    import subprocess
+    from mt import common
+    from mt.render import vidstab_available
+    if not common.FFMPEG or not common.FFPROBE:
+        return {"available": False, "reason": "ffmpeg_missing"}
+    try:
+        ok = vidstab_available()
+    except (OSError, subprocess.SubprocessError) as e:
+        raise _err("CAPABILITY_CHECK_FAILED", "could not check FFmpeg for vidstab") from e
+    return {"available": ok, "reason": None if ok else "filters_missing"}
+
+
 @rpc_method("list_templates")
 def _list_templates(srv, p):
     return {"templates": _eng().list_templates(bool(p.get("include_saved")))}

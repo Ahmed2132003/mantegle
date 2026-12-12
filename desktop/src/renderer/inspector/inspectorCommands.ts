@@ -122,6 +122,21 @@ const withClip = (
     fn(clip);
   });
 
+/** Only video clips can use vidstab. Removing the setting is always allowed. */
+export function setStabilise(clipId: string, enabled: boolean): InspectorCommand {
+  return {
+    label: enabled ? 'Enable stabilisation' : 'Disable stabilisation',
+    recipe: (d) => editJob(d, (job) => {
+      const { clip, trackId } = findClip(job, clipId);
+      if (enabled && job.timeline?.tracks.find((track) => track.id === trackId)?.kind !== 'video') {
+        throw new InspectorError('NOT_VIDEO', 'stabilisation needs a video clip');
+      }
+      if (enabled) clip.stabilise = true;
+      else delete clip.stabilise;
+    }),
+  };
+}
+
 // ---- transitions -----------------------------------------------------------------------------------------------------------
 
 export type TransitionSide = 'in' | 'out';

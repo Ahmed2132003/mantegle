@@ -12,7 +12,7 @@ from pathlib import Path
 
 MONTAGE = Path(__file__).resolve().parents[2] / "montage.py"
 METHODS = ("hello", "list_templates", "get_manifest", "get_schema", "validate", "probe", "make_proxy", "thumbnails",
-           "waveform", "export_timeline", "render_still", "render_preview", "render", "cancel")
+           "waveform", "export_timeline", "render_still", "render_preview", "render_timeline_proxy", "render", "cancel", "probe_stabilisation")
 TERM = ("done", "error", "cancelled")
 
 
@@ -142,6 +142,11 @@ def _body(rec, c, root, quick):
     rec("P11-11 DISPATCH", set(METHODS) <= set(h.get("methods", [])) and bool((lt.get("result") or {}).get("templates"))
         and ("result" in gm or str((gm.get("error") or {}).get("code", "")).startswith("MANIFEST"))
         and (cu.get("error") or {}).get("code") == "JOB_NOT_FOUND", str((lt, gm, cu))[:300])
+    from mt import common
+    from mt.render import vidstab_available
+    cap = c.call("probe_stabilisation")
+    expected = bool(common.FFMPEG and common.FFPROBE and vidstab_available())
+    rec("P44Q-VIDSTAB-RPC", (cap.get("result") or {}).get("available") is expected, str(cap))
     if quick:
         return
     big, small = root / "big.mp4", root / "small.mp4"

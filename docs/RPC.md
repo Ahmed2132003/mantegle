@@ -22,6 +22,7 @@ cancelled and awaited, exit code 0.
 | method | params | result |
 |---|---|---|
 | hello | - | `{name, version, protocol_version, capabilities, methods, ffmpeg}` |
+| probe_stabilisation | none | `{available, reason}`; reason is `filters_missing`, `ffmpeg_missing`, or `null` when supported |
 | list_templates | `include_saved?` | `{templates: [...]}` |
 | get_manifest | `template_id` | manifest dict |
 | get_schema | `template_id?` (int, `"job"`, `"saved_template"`) | `{template_id, schema}` |

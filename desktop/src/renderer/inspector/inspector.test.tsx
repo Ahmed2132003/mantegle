@@ -2,7 +2,7 @@
 // The inspector panels in jsdom: a click must produce the cfg command for that panel, the preview banner must flag the edits
 // the live preview cannot show, and the accurate-frame button must ask for the frame at the edit's first second.
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '../src/i18n';
 import { Inspector, InspectorConnected } from './Inspector';
 import { projectStore, selectionStore, createHistory } from '../store';
@@ -291,4 +291,45 @@ test('the connected inspector imports a portable film LUT and undo removes its r
     selectionStore.getState().clear();
     window.mantegleProject = originalApi;
   }
+});
+
+
+describe('the stabilisation setting', () => {
+  test('blocks enabling with missing filters and lets a saved enabled setting be cleared', () => {
+    const commands: InspectorCommand[] = [];
+    const view = render(<Inspector job={job()} target={CLIP} onCommand={(c) => commands.push(c)} stabilisationStatus="filtersMissing" />);
+    fireEvent.click(button('inspector-tab-speed'));
+    expect(input('inspector-stabilise').disabled).toBe(true);
+    expect(screen.getByText(/renders unstabilised on this machine/)).toBeTruthy();
+    const saved = project();
+    Object.assign(saved.job.timeline.tracks[0].clips[0], { stabilise: true });
+    view.rerender(<Inspector job={saved.job} target={CLIP} onCommand={(c) => commands.push(c)} stabilisationStatus="filtersMissing" />);
+    expect(input('inspector-stabilise').checked).toBe(true);
+    fireEvent.click(input('inspector-stabilise'));
+    expect(commands).toHaveLength(1);
+    commands[0].recipe(saved as never);
+    expect(saved.job.timeline.tracks[0].clips[0]).not.toHaveProperty('stabilise');
+  });
+
+  test('uses the sidecar check and saves the actual clip setting when supported', async () => {
+    const invoke = vi.fn().mockResolvedValue({ ok: true, result: { available: true, reason: null } });
+    Object.defineProperty(window, 'mantegle', { value: { rpc: { invoke } }, configurable: true });
+    projectStore.setState({ folder: null, history: createHistory({ version: 1, job: job(), ui: {}, media: [] }) });
+    selectionStore.getState().select(['a']);
+    try {
+      render(<InspectorConnected />);
+      fireEvent.click(button('inspector-tab-speed'));
+      await waitFor(() => expect(input('inspector-stabilise').disabled).toBe(false));
+      expect(invoke).toHaveBeenCalledWith('probe_stabilisation');
+      fireEvent.click(input('inspector-stabilise'));
+      expect(input('inspector-stabilise').checked).toBe(true);
+      act(() => projectStore.getState().undo());
+      expect(input('inspector-stabilise').checked).toBe(false);
+    } finally {
+      cleanup();
+      Reflect.deleteProperty(window, 'mantegle');
+      selectionStore.getState().clear();
+      projectStore.setState({ folder: null, history: null });
+    }
+  });
 });
