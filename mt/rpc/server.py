@@ -552,7 +552,10 @@ def _broll_provider(srv, spec):
         key_file = spec.get("key_file")
         if key_file is not None and not isinstance(key_file, str):
             raise _err("INVALID_ARGUMENT", "'provider.key_file' must be a path", {"param": "provider"})
-        return B.PexelsProvider(key_file=key_file, cache_dir=srv.cache_dir({}),
+        api_key = spec.get("api_key")
+        if api_key is not None and not isinstance(api_key, str):
+            raise _err("INVALID_ARGUMENT", "'provider.api_key' must be a string", {"param": "provider"})
+        return B.PexelsProvider(api_key=api_key, key_file=key_file, cache_dir=srv.cache_dir({}),
                                 min_interval=float(spec.get("min_interval", 1.0) or 1.0))
     raise _err("INVALID_ARGUMENT", "'provider.kind' must be 'local' or 'pexels'", {"param": "provider"})
 

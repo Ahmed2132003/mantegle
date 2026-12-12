@@ -163,6 +163,16 @@ export interface RpcMethods {
     params: { path: string; sample_fps?: number; smooth?: Obj };
     result: Obj;
   };
+  /** P35: b-roll suggestions from the transcript (the local provider touches no network). */
+  suggest_broll: {
+    params: { words?: Obj | string; srt?: string; provider?: Obj; per_cue?: number };
+    result: Obj;
+  };
+  /** P35: downloads one candidate into the project cache and records its attribution. */
+  download_broll: {
+    params: { candidate: Obj } & Cache;
+    result: { file: string; record: Obj };
+  };
   /** P32: punch-in zoom suggestions (cheap unless audio peaks are requested). */
   suggest_zoom: {
     params: { words?: string | Obj; media?: string; strength?: string; audio?: boolean; duration?: number };
@@ -199,6 +209,8 @@ export const RPC_METHODS = [
   'suggest_cuts',
   'track_reframe',
   'suggest_zoom',
+  'suggest_broll',
+  'download_broll',
 ] as const satisfies readonly RpcMethodName[];
 
 export function isRpcMethod(value: unknown): value is RpcMethodName {

@@ -24,6 +24,7 @@ import { AutoCaptionsWizard, isAutoCaptionsEnabled } from '../ai/AutoCaptionsWiz
 import { TranscriptPanel, isTranscriptEnabled } from '../transcript/TranscriptPanel';
 import { AudioPanel, isAudioPanelEnabled } from '../audio/AudioPanel';
 import { AiToolsPanel, isAiToolsEnabled } from '../ai/AiToolsPanel';
+import { BrollPanel, isBrollPanelEnabled } from '../broll/BrollPanel';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -59,6 +60,7 @@ export function App() {
   const [transcriptOn] = useState(isTranscriptEnabled);
   const [audioOn] = useState(isAudioPanelEnabled);
   const [aiToolsOn] = useState(isAiToolsEnabled);
+  const [brollOn] = useState(isBrollPanelEnabled);
   // Set only when the timeline is enabled; the live preview then shares this clock with it.
   const [clock] = useState(() => (isTimelineEnabled() ? createPlaybackClock() : undefined));
 
@@ -142,6 +144,9 @@ export function App() {
         {autoCaptionsOn && <AutoCaptionsWizard style={{ maxHeight: 240, overflow: 'auto' }} />}
         {audioOn && <AudioPanel style={{ maxHeight: 260, overflow: 'auto' }} />}
         {aiToolsOn && <AiToolsPanel style={{ maxHeight: 240, overflow: 'auto' }} />}
+        {brollOn && (
+          <BrollPanel style={{ maxHeight: 300, overflow: 'auto' }} onJump={clock ? (s) => clock.seek(s) : undefined} />
+        )}
         {transcriptOn && (
           <TranscriptPanel
             style={{ height: 320 }}
