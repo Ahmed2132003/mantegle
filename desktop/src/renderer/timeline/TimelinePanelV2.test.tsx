@@ -10,6 +10,7 @@ import { createHistory } from '../store/commandStack';
 import { projectStore, selectionStore } from '../store';
 import type { ProjectData } from '../../shared/ipc';
 import type { Timeline } from '../../engine-ts/timeline';
+import type { MediaDragPayload } from '../media/dragPayload';
 
 const timeline = (): Timeline => ({
   version: 1,
@@ -169,4 +170,117 @@ test('the ruler maps across transitions while retaining an explicit outgoing-tai
   pointerDown(ruler, 450, 10);
   expect(clock.time()).toBeCloseTo(3.5);
   expect(screen.getByTestId('timeline-panel-playhead').textContent).toBe('4.50s');
+});
+
+/** A media drag from the bin: jsdom has no DataTransfer, so the panel reads the shape the bin writes. */
+const MEDIA_MIME = 'application/x-mantegle-media';
+const media = (over: Partial<MediaDragPayload> = {}): MediaDragPayload => ({
+  type: 'mantegle-media',
+  version: 1,
+  id: 'm1',
+  name: 'a.mp4',
+  kind: 'video',
+  duration: 4,
+  w: 1920,
+  h: 1080,
+  source: 'C:/media/a.mp4',
+  proxy: null,
+  ...over,
+});
+/** jsdom cannot construct a DragEvent, so the native event carries the fields the handler reads. */
+const dragEvent = (type: string, payload: MediaDragPayload, clientX: number): Event => {
+  const ev = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'clientX', { value: clientX });
+  Object.defineProperty(ev, 'dataTransfer', {
+    value: {
+      types: [MEDIA_MIME],
+      getData: (f: string) => (f === MEDIA_MIME ? JSON.stringify(payload) : ''),
+      dropEffect: '',
+    },
+  });
+  return ev;
+};
+const dropOn = (el: Element, payload: MediaDragPayload, clientX: number): void => {
+  act(() => {
+    el.dispatchEvent(dragEvent('drop', payload, clientX));
+  });
+};
+
+const emptyLanes = (): Timeline => ({
+  version: 1,
+  tracks: [
+    { id: 'v1', kind: 'video', clips: [] },
+    { id: 'a1', kind: 'audio', clips: [] },
+  ],
+});
+
+describe('reaching the timeline by mouse (P44S)', () => {
+  test('the empty panel creates a timeline with a video and an audio lane, and undo removes it', () => {
+    load(null);
+    render(<TimelinePanelV2 width={800} />);
+    try {
+      expect(screen.getByTestId('timeline-panel-empty')).toBeTruthy();
+      expect(screen.queryByTestId('timeline-v2')).toBeNull();
+      fireEvent.click(screen.getByTestId('timeline-panel-new'));
+      const tl = (): Timeline | undefined => projectStore.getState().history?.present.job.timeline as Timeline | undefined;
+      expect(tl()?.tracks.map((t) => [t.id, t.kind])).toEqual([
+        ['v1', 'video'],
+        ['a1', 'audio'],
+      ]);
+      expect(screen.getByTestId('timeline-v2-lane-v1')).toBeTruthy();
+      expect(screen.getByTestId('timeline-v2-lane-a1')).toBeTruthy();
+      expect(screen.getByTestId('timeline-panel').textContent).toContain('2 tracks');
+      act(() => projectStore.getState().undo());
+      expect(screen.getByTestId('timeline-panel-empty')).toBeTruthy();
+      expect(screen.queryByTestId('timeline-v2')).toBeNull();
+    } finally {
+      projectStore.getState().dispose();
+    }
+  });
+
+  test('a timeline with no lanes still offers the button', () => {
+    load({ version: 1, tracks: [] });
+    render(<TimelinePanelV2 width={800} />);
+    try {
+      fireEvent.click(screen.getByTestId('timeline-panel-new'));
+      expect(screen.getByTestId('timeline-v2-lane-v1')).toBeTruthy();
+    } finally {
+      projectStore.getState().dispose();
+    }
+  });
+
+  test('a media item dropped on a lane becomes a clip and is selected', () => {
+    load(emptyLanes());
+    render(<TimelinePanelV2 width={800} />);
+    try {
+      const lane = screen.getByTestId('timeline-v2-lane-v1');
+      rect(lane, 800, 60);
+      // an empty timeline fits to the 0.1 s floor, so the view sits at the 400 px/s maximum: 240 px is 0.6 s
+      dropOn(lane, media(), 240);
+      const clip = (projectStore.getState().history?.present.job.timeline as Timeline).tracks[0].clips[0];
+      expect(clip).toEqual({ id: 'clip-1', src: 'C:/media/a.mp4', in: 0, out: 4, start: 0.6, speed: 1 });
+      expect(screen.getByTestId('timeline-v2-clip-clip-1')).toBeTruthy();
+      expect(selectionStore.getState().selected).toEqual(['clip-1']);
+      expect(selectionStore.getState().target).toEqual({ kind: 'clip', clipId: 'clip-1' });
+      expect(screen.queryByTestId('timeline-panel-drop-error')).toBeNull();
+    } finally {
+      projectStore.getState().dispose();
+    }
+  });
+
+  test('dropping sound on the video lane is refused with a message and adds nothing', () => {
+    load(emptyLanes());
+    render(<TimelinePanelV2 width={800} />);
+    try {
+      const lane = screen.getByTestId('timeline-v2-lane-v1');
+      rect(lane, 800, 60);
+      dropOn(lane, media({ kind: 'audio', w: 0, h: 0, source: 'C:/media/a.wav' }), 240);
+      const tracks = (projectStore.getState().history?.present.job.timeline as Timeline).tracks;
+      expect(tracks.every((t) => t.clips.length === 0)).toBe(true);
+      expect(projectStore.getState().history?.past.length).toBe(0);
+      expect(screen.getByTestId('timeline-panel-drop-error').textContent).toContain('video track');
+    } finally {
+      projectStore.getState().dispose();
+    }
+  });
 });

@@ -8,6 +8,7 @@ import { TimelineV2 } from './TimelineV2';
 import type { Timeline } from '../../engine-ts/timeline';
 import type { TimelineCommand } from '../store/timelineCommands';
 import { applyCommand, LANE_HEIGHT, RULER_HEIGHT } from './trackEdit';
+import type { MediaDragPayload } from '../media/dragPayload';
 
 const timeline = (): Timeline => ({
   version: 1,
@@ -143,4 +144,53 @@ test('a focused timeline handles split, ripple delete and history shortcuts', ()
   expect(onCommand.mock.calls.map(([c]) => c.label)).toEqual(['Split a', 'Delete a (close gap)']);
   expect(onUndo).toHaveBeenCalledTimes(1);
   expect(onRedo).toHaveBeenCalledTimes(1);
+});
+
+test('a media drag highlights the lane under it and the drop reports the lane and the time', () => {
+  const onMediaDrop = vi.fn<(trackId: string, media: MediaDragPayload, at: number) => void>();
+  render(
+    <TimelineV2 timeline={timeline()} width={800} playhead={0} onCommand={() => {}} onMediaDrop={onMediaDrop} />,
+  );
+  const lane = screen.getByTestId('timeline-v2-lane-v1');
+  lane.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 800, height: 60, right: 800, bottom: 60, x: 0, y: 0 }) as DOMRect;
+  const payload: MediaDragPayload = {
+    type: 'mantegle-media',
+    version: 1,
+    id: 'm1',
+    name: 'a.mp4',
+    kind: 'video',
+    duration: 4,
+    w: 1920,
+    h: 1080,
+    source: 'C:/media/a.mp4',
+    proxy: null,
+  };
+  const dragEvent = (type: string, clientX: number): Event => {
+    const ev = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'clientX', { value: clientX });
+    Object.defineProperty(ev, 'dataTransfer', {
+      value: {
+        types: ['application/x-mantegle-media'],
+        getData: (f: string) => (f === 'application/x-mantegle-media' ? JSON.stringify(payload) : ''),
+        dropEffect: '',
+      },
+    });
+    return ev;
+  };
+  expect(lane.getAttribute('data-media-over')).toBeNull();
+  act(() => {
+    lane.dispatchEvent(dragEvent('dragover', 200));
+  });
+  expect(lane.getAttribute('data-media-over')).toBe('true');
+  act(() => {
+    lane.dispatchEvent(dragEvent('drop', 200));
+  });
+  expect(lane.getAttribute('data-media-over')).toBeNull();
+  expect(onMediaDrop).toHaveBeenCalledTimes(1);
+  const [trackId, dropped, at] = onMediaDrop.mock.calls[0];
+  expect(trackId).toBe('v1');
+  expect(dropped.id).toBe('m1');
+  // the 8 s fixture is fitted into 800 px, so 200 px is 2 s
+  expect(at).toBeCloseTo(2, 6);
 });

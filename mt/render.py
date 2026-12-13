@@ -386,8 +386,9 @@ def _stab_escape(path):
 
 
 def render_timeline(cfg, duration=None):
-    """The timeline the render composes, or None. None means: no cfg["timeline"] (the legacy single video), an empty one, or
-    one that is exactly the legacy single clip, so a job that was merely upgraded still renders the identical command."""
+    """The timeline the render composes, or None. None means: no cfg["timeline"] (the legacy single video), an empty one, one
+    with no clip placed on any track, or one that is exactly the legacy single clip, so a job that was merely upgraded still
+    renders the identical command."""
     raw = (cfg or {}).get("timeline")
     if not isinstance(raw, dict):
         return None
@@ -399,7 +400,9 @@ def render_timeline(cfg, duration=None):
         for clip in track["clips"]:
             if clip["id"] in prepared:
                 clip["_stab"] = prepared[clip["id"]]
-    if not tl["tracks"]:
+    if not tl["tracks"] or not any(track["clips"] for track in tl["tracks"]):
+        # Nothing placed: a timeline composes nothing, so the legacy render stands. Creating a timeline in the app (P44S)
+        # therefore changes no bytes until a clip is dropped on a lane.
         return None
     if _is_legacy_timeline(tl, cfg, duration):
         return None

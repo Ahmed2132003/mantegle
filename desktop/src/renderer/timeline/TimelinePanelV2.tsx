@@ -14,6 +14,17 @@ import { playheadMapping } from './playheadMapping';
 import { TimelineV2 } from './TimelineV2';
 import { addMarker } from './trackEdit';
 import type { Marker, TrackFlagMap } from './trackEdit';
+import { dropMedia, hasTracks, newTimeline } from './timelineCreate';
+import type { DropRejection } from './timelineCreate';
+import type { MediaDragPayload } from '../media/dragPayload';
+
+/** The message shown when a drop is refused, one per reason. */
+const DROP_MESSAGES: Record<DropRejection, string> = {
+  NO_TRACK: 'panel.timelineV2.dropNoTrack',
+  NO_SOURCE: 'panel.timelineV2.dropNoSource',
+  KIND: 'panel.timelineV2.dropKind',
+  TOO_SHORT: 'panel.timelineV2.dropTooShort',
+};
 
 export const RULER_ALLOWANCE = 24;
 
@@ -36,13 +47,16 @@ export function TimelinePanelV2({ style, width: fixedWidth, clock }: TimelinePan
   const { t } = useTranslation();
   const project = useProjectStore(selectProject);
   const timeline = timelineOf(project?.job ?? null);
+  // A timeline without lanes ({tracks: []}) has nothing to edit or drop on, so it shows the create state instead.
+  const lanes = hasTracks(timeline) ? timeline : null;
   const times = useMemo(() => playheadMapping(timeline), [timeline]);
+  const [dropError, setDropError] = useState<DropRejection | null>(null);
   const requested = useRef<{ preview: number } | null>(null);
   const selected = useStore(selectionStore, (s) => s.selected);
   const playhead = useStore(selectionStore, (s) => s.playhead);
   const markers = useStore(selectionStore, (s) => s.markers);
   const editorFlags = useStore(selectionStore, (s) => s.flags);
-  const flags: TrackFlagMap = Object.fromEntries((timeline?.tracks ?? []).map((track) => [track.id, {
+  const flags: TrackFlagMap = Object.fromEntries((lanes?.tracks ?? []).map((track) => [track.id, {
     locked: editorFlags[track.id]?.locked ?? false, muted: track.muted === true,
   }]));
   const body = useRef<HTMLDivElement | null>(null);
@@ -92,6 +106,19 @@ export function TimelinePanelV2({ style, width: fixedWidth, clock }: TimelinePan
     projectStore.getState().edit(cmd.recipe, { label: cmd.label, mergeKey: cmd.mergeKey });
   };
 
+  // P44S: a media item dropped on a lane becomes a clip (one undo step), and the new clip is what the inspector shows.
+  const onMediaDrop = (trackId: string, media: MediaDragPayload, at: number): void => {
+    if (!lanes) return;
+    const result = dropMedia(lanes, trackId, media, at);
+    if (!result.ok) {
+      setDropError(result.reason);
+      return;
+    }
+    setDropError(null);
+    onCommand(result.command);
+    selectionStore.getState().select([result.plan.clip.id]);
+  };
+
   return (
     <section
       className="panel panel--timeline"
@@ -101,7 +128,7 @@ export function TimelinePanelV2({ style, width: fixedWidth, clock }: TimelinePan
     >
       <div className="panel__title">{t('panel.timeline')}</div>
       <div ref={body} className="panel__body" style={{ padding: 0, overflow: 'hidden' }}>
-        {timeline ? (
+        {lanes ? (
           <>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '2px 6px', fontSize: 11 }}>
               <span data-testid="timeline-panel-playhead">{playhead.toFixed(2)}s</span>
@@ -115,10 +142,16 @@ export function TimelinePanelV2({ style, width: fixedWidth, clock }: TimelinePan
               >
                 {t('panel.timelineV2.addMarker')}
               </button>
-              <span style={{ opacity: 0.7 }}>{t('panel.timelineV2.tracks', { n: timeline.tracks.length })}</span>
+              <span style={{ opacity: 0.7 }}>{t('panel.timelineV2.tracks', { n: lanes.tracks.length })}</span>
+              <span style={{ opacity: 0.7 }}>{t('panel.timelineV2.dropHint')}</span>
             </div>
+            {dropError && (
+              <div data-testid="timeline-panel-drop-error" role="status" dir="auto" style={{ padding: '2px 6px', fontSize: 11 }}>
+                {t(DROP_MESSAGES[dropError])}
+              </div>
+            )}
             <TimelineV2
-              timeline={timeline}
+              timeline={lanes}
               width={measured}
               height={Math.max(RULER_ALLOWANCE, ((style?.height as number | undefined) ?? 200) - 40)}
               playhead={playhead}
@@ -127,8 +160,9 @@ export function TimelinePanelV2({ style, width: fixedWidth, clock }: TimelinePan
               selection={selected}
               onSelection={(ids) => selectionStore.getState().select(ids)}
               onSeek={seek}
+              onMediaDrop={onMediaDrop}
               onFlags={(next) => {
-                for (const track of timeline.tracks) {
+                for (const track of lanes.tracks) {
                   if (next[track.id]?.muted !== flags[track.id].muted) {
                     onCommand(setTrackMuted(track.id, next[track.id]?.muted === true));
                   }
@@ -142,7 +176,15 @@ export function TimelinePanelV2({ style, width: fixedWidth, clock }: TimelinePan
           </>
         ) : (
           <div data-testid="timeline-panel-empty" style={{ padding: '6px 8px' }}>
-            {t('panel.timelineV2.empty')}
+            <div>{t('panel.timelineV2.empty')}</div>
+            <button
+              type="button"
+              data-testid="timeline-panel-new"
+              onClick={() => onCommand(newTimeline())}
+            >
+              {t('panel.timelineV2.newTimeline')}
+            </button>
+            <div style={{ opacity: 0.7, marginTop: 4 }}>{t('panel.timelineV2.newTimelineHint')}</div>
           </div>
         )}
       </div>

@@ -21,7 +21,9 @@ import {
   zoomBy,
   zoomToFit,
 } from './trackEdit';
-import { formatTime, itemBox, rulerStep, rulerTicks, timeToPixel, visibleRange } from './timelineGeometry';
+import { isMediaDrag, readMediaDragPayload } from '../media/dragPayload';
+import type { MediaDragPayload } from '../media/dragPayload';
+import { formatTime, itemBox, pixelToTime, rulerStep, rulerTicks, timeToPixel, visibleRange } from './timelineGeometry';
 import type { TimeView } from './timelineGeometry';
 
 export const TIMELINE_V2_KEY = 'mantegle.timeline.v2';
@@ -44,6 +46,8 @@ export interface TimelineV2Props {
   /** Controlled selection (P44B): the app keeps it so the inspector can follow it. Omit for the internal one. */
   selection?: readonly string[];
   onSelection?(ids: readonly string[]): void;
+  /** P44S: a media item from the bin was dropped on a lane, at `at` timeline seconds. */
+  onMediaDrop?(trackId: string, media: MediaDragPayload, at: number): void;
 }
 
 export function TimelineV2({
@@ -62,6 +66,7 @@ export function TimelineV2({
   onRedo,
   selection: controlledSelection,
   onSelection,
+  onMediaDrop,
 }: TimelineV2Props) {
   const { t } = useTranslation();
   const duration = useMemo(() => Math.max(TL.duration(timeline), 0.1), [timeline]);
@@ -90,6 +95,9 @@ export function TimelineV2({
   latest.current = { timeline, flags };
   const [drop, setDrop] = useState<{ trackId: string; clip: Clip } | null>(null);
   const [rejected, setRejected] = useState(false);
+  // P44S: the lane a media item from the bin is hovering over. The payload itself is unreadable during dragover (browsers
+  // protect drag data until the drop), so the lane only highlights here and the drop decides.
+  const [mediaLane, setMediaLane] = useState<string | null>(null);
   useEffect(() => () => drag.current?.(), []);
   const lanesHeight = timeline.tracks.length * LANE_HEIGHT;
   const range = visibleRange(v, width, duration);
@@ -231,11 +239,31 @@ export function TimelineV2({
       >
         {timeline.tracks.map((track, i) => {
           const f = flags[track.id] ?? { muted: false, locked: false };
+          const over = mediaLane === track.id;
           return (
             <div
               key={track.id}
               data-testid={`timeline-v2-lane-${track.id}`}
               data-kind={track.kind}
+              data-media-over={over ? 'true' : undefined}
+              onDragOver={(e) => {
+                if (!isMediaDrag(e.dataTransfer.types)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = 'copy';
+                if (!over) setMediaLane(track.id);
+              }}
+              onDragLeave={() => setMediaLane((cur) => (cur === track.id ? null : cur))}
+              onDrop={(e) => {
+                setMediaLane(null);
+                if (!isMediaDrag(e.dataTransfer.types)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const media = readMediaDragPayload(e.dataTransfer);
+                if (!media || !onMediaDrop) return;
+                const box = e.currentTarget.getBoundingClientRect();
+                onMediaDrop(track.id, media, Math.max(0, pixelToTime(e.clientX - box.left, v)));
+              }}
               style={{
                 position: 'absolute',
                 left: 0,
@@ -244,6 +272,8 @@ export function TimelineV2({
                 height: LANE_HEIGHT,
                 borderTop: '1px solid #2a2f3a',
                 opacity: f.muted ? 0.45 : 1,
+                outline: over ? '2px dashed #6f9bff' : 'none',
+                outlineOffset: over ? -2 : 0,
               }}
             >
               <div style={{ position: 'absolute', left: 4, top: 2, fontSize: 10, zIndex: 1 }}>

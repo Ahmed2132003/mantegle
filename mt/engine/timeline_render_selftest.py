@@ -347,8 +347,42 @@ def run_p38(rec):
                   and picture[0] > 150 and abs(_duration(plain) - _duration(muted)) < .05)
             return ok, f"mean dB: {a} -> {b}; picture: {picture}; duration: {_duration(muted)}"
 
+    def t_empty_lanes_fallback():
+        """Lanes with no clip placed on any of them compose nothing: the legacy render stands. That is what keeps the app's
+        New timeline button (P44S) from changing a single byte until a clip is dropped on a lane."""
+        import hashlib
+        import mt.render as R
+        import mt.templates  # noqa: F401
+        from mt.common import get_template
+        work = tempfile.mkdtemp(prefix="p45e_")
+        try:
+            a, _b = build(work)
+            if a is None:
+                return True, "ffmpeg missing: skipped"
+
+            def h(cfg):
+                cfg = R.preflight_cfg(cfg)
+                cfg["template_id"] = get_template(cfg)["id"]
+                get_template(cfg)["build_background"](cfg, work)
+                info = R.probe(a)
+                cmd = R.build_ffmpeg_cmd(cfg, info, info["duration"], cfg["output"], False,
+                                         os.path.join(work, "ov.mov"))
+                return hashlib.sha256(json.dumps(cmd).encode()).hexdigest()
+
+            legacy = h(base_cfg(work, video=a))
+            empty_lanes = {"version": 1, "tracks": [{"id": "v1", "kind": "video", "clips": []},
+                                                    {"id": "a1", "kind": "audio", "clips": []}]}
+            cfg = base_cfg(work, video=a, timeline=empty_lanes)
+            same = h(cfg) == legacy
+            unused = R.render_timeline(cfg, 4.0) is None
+            return same and unused, "same_command=%r timeline_unused=%r" % (same, unused)
+        finally:
+            import shutil
+            shutil.rmtree(work, ignore_errors=True)
+
     chk("GRAPH", t_graph)
     chk("LEGACY-IDENTICAL", t_legacy_identical)
+    chk("EMPTY-LANES-FALLBACK", t_empty_lanes_fallback)
     chk("RENDER-2CLIPS", t_render_two_clips)
     chk("AUDIO-GAP-SUM", t_audio_gap_and_sum)
     chk("UPPER-TRACK", t_upper_track)
