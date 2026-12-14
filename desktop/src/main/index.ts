@@ -173,6 +173,10 @@ async function runProject(
     }
     case 'pickFile': {
       // P52: the renderer names a kind, never a filter, so it can only ever open the files this app owns.
+      if (str(p['kind']) === 'folder') {
+        const r = await dialog.showOpenDialog({ title: 'Choose a folder', properties: ['openDirectory', 'createDirectory'] });
+        return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+      }
       const kinds: Record<string, { title: string; name: string; extensions: string[] }> = {
         pack: { title: 'Install a pack', name: 'Mantegle packs', extensions: ['mtpack'] },
         brand: { title: 'Open a brand kit', name: 'Brand kits', extensions: ['mtbrand', 'json'] },

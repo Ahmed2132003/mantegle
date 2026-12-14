@@ -511,7 +511,7 @@ export interface ProjectMethods {
   pickMedia: { params: void; result: string[] | null };
   importLut: { params: { folder: string }; result: { path: string } | null };
   /** A filtered open dialog; null = cancelled. `kind` picks the filter in the main process, so the renderer cannot ask for any file. */
-  pickFile: { params: { kind: 'pack' | 'brand' | 'image'; title?: string }; result: string | null };
+  pickFile: { params: { kind: 'pack' | 'brand' | 'image' | 'folder'; title?: string }; result: string | null };
   importBroll: { params: { folder: string; path: string }; result: { path: string } };
   saveBrollAttribution: { params: { folder: string; format: 'csv' | 'md'; text: string }; result: { path: string } | null };
   importMedia: {
