@@ -1,6 +1,8 @@
 // The server contract, in one place: environment, errors, the typed client, and the token store.
 //
 // Everything the app knows about the API lives here, so a screen never builds a URL or reads a raw response.
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -43,7 +45,10 @@ ApiException apiErrorFrom(Object error) {
     if (data is Map<String, dynamic>) {
       final detail = data['detail'];
       if (detail is String && detail.isNotEmpty) {
-        return ApiException(response?.statusCode, detail, details: data);
+        // A 502 from the engine carries both what failed and why; the reason is the part that tells the user anything.
+        final reason = data['reason'];
+        final message = reason is String && reason.isNotEmpty ? '$detail: $reason' : detail;
+        return ApiException(response?.statusCode, message, details: data);
       }
       // DRF field errors: {"name": ["a file name is required"]} or {"cfg": [{...}]}
       for (final entry in data.entries) {
@@ -152,6 +157,48 @@ class ApiClient {
   Future<List<Map<String, dynamic>>> getJsonList(String path) => _getList(path);
 
   Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body) => _post(path, body);
+
+  Future<Map<String, dynamic>> putJson(String path, Map<String, dynamic> body) async {
+    try {
+      final response = await _dio.put<Map<String, dynamic>>(path, data: body, options: _auth);
+      return response.data ?? <String, dynamic>{};
+    } catch (error) {
+      throw apiErrorFrom(error);
+    }
+  }
+
+  /// A GET whose answer is a file (a job result), not JSON.
+  Future<Uint8List> getBytes(String path) async {
+    try {
+      final response = await _dio.get<List<int>>(
+        path,
+        options: Options(
+          headers: {if (token != null) 'Authorization': 'Token $token'},
+          responseType: ResponseType.bytes,
+        ),
+      );
+      return Uint8List.fromList(response.data ?? const <int>[]);
+    } catch (error) {
+      throw apiErrorFrom(error);
+    }
+  }
+
+  /// A POST whose answer is bytes (a PNG still), not JSON.
+  Future<Uint8List> postBytes(String path, Map<String, dynamic> body) async {
+    try {
+      final response = await _dio.post<List<int>>(
+        path,
+        data: body,
+        options: Options(
+          headers: {if (token != null) 'Authorization': 'Token $token'},
+          responseType: ResponseType.bytes,
+        ),
+      );
+      return Uint8List.fromList(response.data ?? const <int>[]);
+    } catch (error) {
+      throw apiErrorFrom(error);
+    }
+  }
 
   Future<Map<String, dynamic>> putBytes(String path, List<int> bytes) async {
     try {
