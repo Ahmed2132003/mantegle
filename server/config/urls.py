@@ -12,6 +12,7 @@ urlpatterns = [
     path("api/", include("assets.api")),
     path("api/", include("jobs.api")),
     path("api/", include("catalog")),
+    path("api/", include("preview")),
     path("api/health/", HealthView.as_view(), name="health"),
     path("api/ready/", ReadyView.as_view(), name="ready"),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

@@ -142,6 +142,9 @@ JOB_RUNNER = [ENGINE_PYTHON, str(BASE_DIR / "jobs" / "engine_runner.py")]
 # A submitted job may ask for less than this, never more, and its cfg may not exceed this many bytes of JSON.
 JOB_MAX_TIMEOUT_SECONDS = _positive_int("JOB_MAX_TIMEOUT_SECONDS", 7200)
 JOB_MAX_CFG_BYTES = _positive_int("JOB_MAX_CFG_BYTES", 2 * 1024 * 1024)
+# P49A: how long one preview still or proxy may take, and how long a caption job may run (Whisper is slow on CPU).
+PREVIEW_TIMEOUT_SECONDS = _positive_int("PREVIEW_TIMEOUT_SECONDS", 120)
+CAPTIONS_TIMEOUT_SECONDS = _positive_int("CAPTIONS_TIMEOUT_SECONDS", 3600)
 
 # ---- P46: quotas, limits, retention ---------------------------------------------------------------------------------
 # Per account. 0 means "no limit" for the two counters that a small deployment may not want.

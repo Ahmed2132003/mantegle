@@ -489,6 +489,94 @@ paths:
               schema:
                 $ref: '#/components/schemas/Asset'
           description: ''
+  /api/projects/{project_id}/captions/:
+    get:
+      operationId: projects_captions_retrieve
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - captions
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    put:
+      operationId: projects_captions_update
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - captions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Captions'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Captions'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Captions'
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/projects/{project_id}/captions/transcribe/:
+    post:
+      operationId: projects_captions_transcribe_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - captions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranscribeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TranscribeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TranscribeRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/projects/{project_id}/jobs/:
     post:
       operationId: projects_jobs_create
@@ -521,6 +609,110 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Job'
+          description: ''
+  /api/projects/{project_id}/preview/proxy/:
+    post:
+      operationId: projects_preview_proxy_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - preview
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProxyRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProxyRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProxyRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/projects/{project_id}/preview/proxy/{name}:
+    get:
+      operationId: projects_preview_proxy_retrieve
+      description: The proxy itself, with Range so a phone player can seek without
+        downloading the whole file.
+      parameters:
+      - in: path
+        name: name
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - preview
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+          description: ''
+        '206':
+          content:
+            application/json:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/projects/{project_id}/preview/still/:
+    post:
+      operationId: projects_preview_still_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - preview
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StillRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StillRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StillRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
           description: ''
   /api/ready/:
     get:
@@ -682,6 +874,16 @@ components:
       - name
       - sha256
       - size
+    Captions:
+      type: object
+      properties:
+        cues:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        language:
+          type: string
     Check:
       type: object
       properties:
@@ -819,6 +1021,20 @@ components:
       - id
       - projects
       - username
+    ModelEnum:
+      enum:
+      - tiny
+      - base
+      - small
+      - medium
+      - large-v3
+      type: string
+      description: |-
+        * `tiny` - tiny
+        * `base` - base
+        * `small` - small
+        * `medium` - medium
+        * `large-v3` - large-v3
     PatchedProject:
       type: object
       properties:
@@ -862,6 +1078,17 @@ components:
       - id
       - name
       - updated_at
+    ProxyRequest:
+      type: object
+      properties:
+        asset:
+          type: string
+        height:
+          type: integer
+          maximum: 1080
+          minimum: 120
+      required:
+      - asset
     Register:
       type: object
       properties:
@@ -878,6 +1105,17 @@ components:
       required:
       - password
       - username
+    StillRequest:
+      type: object
+      properties:
+        cfg: {}
+        t:
+          type: number
+          format: double
+          minimum: 0.0
+          default: 0.5
+      required:
+      - cfg
     Template:
       type: object
       properties:
@@ -898,6 +1136,20 @@ components:
       - desc
       - id
       - name
+    TranscribeRequest:
+      type: object
+      properties:
+        asset:
+          type: string
+        language:
+          type: string
+          default: auto
+        model:
+          allOf:
+          - $ref: '#/components/schemas/ModelEnum'
+          default: base
+      required:
+      - asset
     UserToken:
       type: object
       description: 'What register and login answer: the account and its token.'

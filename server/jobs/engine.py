@@ -50,6 +50,11 @@ def validate_cfg(cfg, timeout=60):
         raise EngineUnavailable("the engine returned no issue list") from exc
 
 
-def runner_command(cfg_path, out_path):
-    """The argv that runs one job. Tests point JOB_RUNNER at their own script, so the real engine is not needed to test."""
-    return [*settings.JOB_RUNNER, "--job", str(cfg_path), "--out", str(out_path)]
+def runner_command(cfg_path, out_path, kind=None):
+    """The argv that runs one job. Tests point JOB_RUNNER at their own script, so the real engine is not needed to test.
+
+    P49A: kind says what the runner should do - a full render (default), a transcription, one still frame, or a proxy."""
+    command = [*settings.JOB_RUNNER, "--job", str(cfg_path), "--out", str(out_path)]
+    if kind:
+        command += ["--kind", str(kind)]
+    return command
