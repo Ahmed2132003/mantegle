@@ -29,3 +29,6 @@ class Project(models.Model):
     # P49A: the cues the app shows and edits, and when they last changed (so a second device can tell it is stale).
     captions = models.JSONField(default=dict, blank=True)
     captions_updated_at = models.DateTimeField(null=True, blank=True)
+
+    # P51A: which revision of the project this is. A sync says which one it started from; a mismatch is a conflict.
+    version = models.PositiveIntegerField(default=1)

@@ -8,6 +8,8 @@ from health import HealthView, ReadyView
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/auth/", include("accounts.api")),
+    # Before projects.api: its router's detail route would otherwise swallow projects/import/ as a project id.
+    path("api/", include("sync")),
     path("api/", include("projects.api")),
     path("api/", include("assets.api")),
     path("api/", include("jobs.api")),

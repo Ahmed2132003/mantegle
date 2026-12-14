@@ -611,6 +611,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/Job'
           description: ''
+  /api/projects/{project_id}/package/:
+    get:
+      operationId: projects_package_retrieve
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - sync
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+          description: ''
   /api/projects/{project_id}/preview/proxy/:
     post:
       operationId: projects_preview_proxy_create
@@ -714,6 +736,62 @@ paths:
               schema:
                 type: string
                 format: binary
+          description: ''
+  /api/projects/{project_id}/sync/:
+    post:
+      operationId: projects_sync_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - sync
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Sync'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/projects/import/:
+    post:
+      operationId: projects_import_create
+      tags:
+      - sync
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PackageUpload'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/ready/:
     get:
@@ -1037,6 +1115,14 @@ components:
         * `base` - base
         * `small` - small
         * `medium` - medium
+    PackageUpload:
+      type: object
+      properties:
+        package:
+          type: string
+          format: uri
+      required:
+      - package
     PatchedProject:
       type: object
       properties:
@@ -1118,6 +1204,18 @@ components:
           default: 0.5
       required:
       - cfg
+    Sync:
+      type: object
+      properties:
+        base_version:
+          type: integer
+          minimum: 1
+        package:
+          type: string
+          format: uri
+      required:
+      - base_version
+      - package
     Template:
       type: object
       properties:
