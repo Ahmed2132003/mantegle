@@ -62,6 +62,8 @@ export function App() {
   // A project with a multi-track timeline (P37+) gets the new editor; the P30 item timeline keeps projects that have none.
   const hasTimeline = useProjectStore((s) => timelineOf(selectProject(s)?.job ?? null) !== null);
   const projectFolder = useProjectStore((s) => s.folder);
+  const cloudProjectId = useProjectStore((s) => (selectProject(s)?.ui?.cloudProjectId as string | undefined) ?? null);
+  const editProject = useProjectStore((s) => s.edit);
 
   const showLivePreview = livePreview || hasTimeline;
 
@@ -144,7 +146,13 @@ export function App() {
         )}
         {autoCaptionsOn && <AutoCaptionsWizard style={{ maxHeight: 240, overflow: 'auto' }} />}
         <CloudSyncPanel
-          project={{ folder: projectFolder, projectId: null, version: 1 }}
+          project={{ folder: projectFolder, projectId: cloudProjectId, version: 1 }}
+          onProjectId={(id) =>
+            editProject((draft) => {
+              // The link is a property of the project, so it lives in project.json (ui.cloudProjectId), not in the panel.
+              draft.ui.cloudProjectId = id;
+            })
+          }
           style={{ maxHeight: 160, overflow: 'auto' }}
         />
         {audioOn && <AudioPanel style={{ maxHeight: 260, overflow: 'auto' }} />}

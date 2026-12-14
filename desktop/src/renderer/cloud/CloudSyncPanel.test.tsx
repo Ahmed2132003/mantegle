@@ -73,6 +73,27 @@ describe('CloudSyncPanel', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('the package has no project.json'));
   });
 
+  it('hands the id to the project once it is known, so it is stored and not pasted again', async () => {
+    const ids: string[] = [];
+    const { bridge, project } = harness([{ kind: 'imported', projectId: 'new-1', version: 1, name: 'x' }], {
+      folder: '/projects/mine',
+      projectId: null,
+      version: 1,
+    });
+    render(<CloudSyncPanel project={project} bridge={bridge} onProjectId={(id) => ids.push(id)} />);
+    fireEvent.click(screen.getByText('Upload as new project'));
+    await waitFor(() => expect(ids).toEqual(['new-1']));
+    expect((screen.getByLabelText('cloud project id') as HTMLInputElement).value).toBe('new-1');
+  });
+
+  it('follows the project when a different one is opened', () => {
+    const { bridge } = harness([], { folder: '/projects/a', projectId: 'p1', version: 1 });
+    const { rerender } = render(<CloudSyncPanel project={{ folder: '/projects/a', projectId: 'p1', version: 1 }} bridge={bridge} />);
+    expect((screen.getByLabelText('cloud project id') as HTMLInputElement).value).toBe('p1');
+    rerender(<CloudSyncPanel project={{ folder: '/projects/b', projectId: 'p2', version: 1 }} bridge={bridge} />);
+    expect((screen.getByLabelText('cloud project id') as HTMLInputElement).value).toBe('p2');
+  });
+
   it('renders its controls at the widths we use', async () => {
     const { bridge } = harness([], { folder: '/projects/mine', projectId: 'p1', version: 1 });
     for (const width of [1024, 1280, 1440]) {
