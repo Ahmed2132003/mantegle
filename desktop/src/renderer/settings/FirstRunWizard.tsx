@@ -39,7 +39,16 @@ export function FirstRunWizard({
   useEffect(() => {
     let live = true;
     void (async () => {
-      const [hello, fonts, models] = await Promise.all([bridge.hello(), bridge.fonts(), bridge.models()]);
+      let hello: Awaited<ReturnType<WizardBridge['hello']>>;
+      let fonts: Awaited<ReturnType<WizardBridge['fonts']>>;
+      let models: Awaited<ReturnType<WizardBridge['models']>>;
+      try {
+        [hello, fonts, models] = await Promise.all([bridge.hello(), bridge.fonts(), bridge.models()]);
+      } catch (error) {
+        // A bridge that throws is a machine that could not be checked, not a crash in the panel.
+        if (live) setFailure(error instanceof Error ? error.message : String(error));
+        return;
+      }
       if (!live) return;
       if (!hello.ok || !fonts.ok || !models.ok) {
         const first = !hello.ok ? hello : !fonts.ok ? fonts : models;
