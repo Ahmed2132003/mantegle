@@ -5,3 +5,6 @@ djangorestframework==3.16.1
 drf-spectacular==0.28.0
 # mt.engine.schema.validate_job needs it, and a project's job is validated on write.
 jsonschema>=4.0,<5
+# P46: hardening and deploy
+django-cors-headers==4.7.0
+gunicorn==23.0.0

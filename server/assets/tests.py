@@ -120,11 +120,11 @@ class AssetApiTests(TestCase):
         self.assertEqual(early.data["expected"], len(PAYLOAD))
         self.assertEqual(early.data["actual"], 10)
 
-    @override_settings(MAX_ASSET_BYTES=1024)
+    @override_settings(QUOTA_ASSET_BYTES=1024)
     def test_a_declared_size_over_the_limit_is_refused_before_any_byte(self):
         r = self.initiate(PAYLOAD)
         self.assertEqual(r.status_code, 413)
-        self.assertEqual(r.data["max_bytes"], 1024)
+        self.assertEqual(r.data["limit_bytes"], 1024)
         self.assertEqual(Asset.objects.count(), 0)
 
     @override_settings(MAX_CHUNK_BYTES=512)

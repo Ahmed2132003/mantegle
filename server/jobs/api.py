@@ -9,6 +9,7 @@
 The job dict is checked by the engine before it is queued: error-severity issues are a 400 listing them. When the engine
 cannot be run at all the submit answers 503 with the reason instead of queueing a job that can never finish.
 """
+import json
 from pathlib import Path
 
 from django.conf import settings
@@ -20,6 +21,7 @@ from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import quota
 from projects.models import Project
 
 from . import engine, worker
@@ -77,6 +79,15 @@ class JobSubmitView(APIView):
         cfg = submitted.validated_data["cfg"]
         if not isinstance(cfg, dict):
             return Response({"cfg": ["the job must be a JSON object"]}, status=status.HTTP_400_BAD_REQUEST)
+        if len(json.dumps(cfg)) > settings.JOB_MAX_CFG_BYTES:
+            return Response(
+                {"cfg": ["the job is larger than %d bytes of JSON" % settings.JOB_MAX_CFG_BYTES]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        refused = quota.check_job(request.user, submitted.validated_data.get("timeout_seconds"))
+        if refused is not None:
+            code, payload = refused
+            return Response(payload, status=code)
         try:
             issues = engine.validate_cfg(cfg)
         except engine.EngineUnavailable as exc:
@@ -92,7 +103,10 @@ class JobSubmitView(APIView):
             project=project,
             kind=submitted.validated_data["kind"],
             cfg=cfg,
-            timeout_seconds=submitted.validated_data.get("timeout_seconds", settings.JOB_TIMEOUT_SECONDS),
+            timeout_seconds=min(
+                submitted.validated_data.get("timeout_seconds", settings.JOB_TIMEOUT_SECONDS),
+                settings.JOB_MAX_TIMEOUT_SECONDS,
+            ),
         )
         return Response(job_dict(job), status=status.HTTP_202_ACCEPTED)
 
