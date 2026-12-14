@@ -1,0 +1,136 @@
+"""Settings for the Mantegle render server (P45A).
+
+Everything that differs between machines comes from the environment, so no secret and no local path is committed:
+
+    DJANGO_SECRET_KEY     required when DJANGO_DEBUG=0; a fixed development key is used otherwise
+    DJANGO_DEBUG          1 (default) or 0
+    DJANGO_ALLOWED_HOSTS  comma separated, default "127.0.0.1,localhost"
+    DJANGO_DB_PATH        sqlite file, default server/db.sqlite3
+    DJANGO_MEDIA_ROOT     where uploaded assets are stored, default server/media
+    MAX_ASSET_BYTES       largest single asset, default 2 GiB
+    MAX_CHUNK_BYTES       largest body of one chunk PUT, default 8 MiB
+
+The engine package (`mt/`) is imported from the repository root. That is the whole P11 dependency: a project's job is
+validated with `mt.engine.schema.validate_job` before it is stored.
+"""
+import os
+import sys
+from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
+
+BASE_DIR = Path(__file__).resolve().parent.parent          # server/
+REPO_ROOT = BASE_DIR.parent                                # the repository root, which holds mt/
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+
+def _env(name, default=None):
+    value = os.environ.get(name)
+    return default if value is None or value == "" else value
+
+
+def _positive_int(name, default):
+    raw = _env(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ImproperlyConfigured("%s must be an integer, got %r" % (name, raw)) from exc
+    if value <= 0:
+        raise ImproperlyConfigured("%s must be positive, got %d" % (name, value))
+    return value
+
+
+DEBUG = _env("DJANGO_DEBUG", "1") == "1"
+
+SECRET_KEY = _env("DJANGO_SECRET_KEY")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG=0")
+    SECRET_KEY = "dev-insecure-key-only-for-local-development"
+
+ALLOWED_HOSTS = [h.strip() for h in _env("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "rest_framework",
+    "rest_framework.authtoken",
+    "drf_spectacular",
+    "accounts",
+    "projects",
+    "assets",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+WSGI_APPLICATION = "config.wsgi.application"
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": str(Path(_env("DJANGO_DB_PATH", str(BASE_DIR / "db.sqlite3")))),
+    }
+}
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "UTC"
+USE_I18N = True
+USE_TZ = True
+STATIC_URL = "static/"
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+MEDIA_ROOT = Path(_env("DJANGO_MEDIA_ROOT", str(BASE_DIR / "media")))
+MAX_ASSET_BYTES = _positive_int("MAX_ASSET_BYTES", 2 * 1024 ** 3)
+MAX_CHUNK_BYTES = _positive_int("MAX_CHUNK_BYTES", 8 * 1024 ** 2)
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.TokenAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Mantegle render server",
+    "DESCRIPTION": "Accounts, projects and assets (P45A). Jobs and the render worker arrive in P45B.",
+    "VERSION": "0.1.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+}
