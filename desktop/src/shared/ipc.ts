@@ -11,6 +11,7 @@ export const IPC_CHANNELS = {
   queueInvoke: 'mantegle:queue:invoke',
   queueEvent: 'mantegle:queue:event',
   cloudInvoke: 'mantegle:cloud:invoke',
+  settingsInvoke: 'mantegle:settings:invoke',
 } as const;
 
 /** Cloud sync (P51B): the renderer asks, the main process packages and talks to the server. */
@@ -24,6 +25,57 @@ export type CloudOutcome =
   | { kind: 'imported'; projectId: string; version: number; name: string }
   | { kind: 'conflict'; projectId: string; version: number; copyId: string; detail: string }
   | { kind: 'failed'; status: number; detail: string };
+
+/** P53: the app's settings document. Off by default: no telemetry, and no update feed means no update request at all. */
+export interface AppSettings {
+  version: number;
+  language: 'auto' | 'ar' | 'en';
+  cacheDir: string;
+  cacheLimitMb: number;
+  ffmpegPath: string;
+  modelsDir: string;
+  encoder: string;
+  telemetry: boolean;
+  updateFeedUrl: string;
+  firstRunDone: boolean;
+}
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  version: 1,
+  language: 'auto',
+  cacheDir: '',
+  cacheLimitMb: 0,
+  ffmpegPath: '',
+  modelsDir: '',
+  encoder: '',
+  telemetry: false,
+  updateFeedUrl: '',
+  firstRunDone: false,
+};
+
+export interface SettingsResult {
+  settings: AppSettings;
+  /** What had to be replaced while reading or writing (never fatal). */
+  issues: string[];
+}
+
+export interface SettingsMethods {
+  get: { params: void; result: SettingsResult };
+  save: { params: { settings: AppSettings }; result: SettingsResult };
+}
+export type SettingsMethodName = keyof SettingsMethods;
+export const SETTINGS_METHODS = ['get', 'save'] as const satisfies readonly SettingsMethodName[];
+export function isSettingsMethod(value: unknown): value is SettingsMethodName {
+  return typeof value === 'string' && (SETTINGS_METHODS as readonly string[]).includes(value);
+}
+
+/** Exposed by the preload script as `window.mantegleSettings`. */
+export interface MantegleSettingsApi {
+  invoke<M extends SettingsMethodName>(
+    method: M,
+    params?: SettingsMethods[M]['params'],
+  ): Promise<RpcOutcome<SettingsMethods[M]['result']>>;
+}
 
 /** protocol_version this client speaks (docs/RPC.md). */
 export const PROTOCOL_VERSION = 1;
@@ -653,5 +705,6 @@ declare global {
     mantegleProject?: MantegleProjectApi;
     mantegleMenu?: MantegleMenuApi;
     mantegleQueue?: MantegleQueueApi;
+    mantegleSettings?: MantegleSettingsApi;
   }
 }

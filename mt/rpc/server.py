@@ -313,7 +313,9 @@ def _hello(srv, p):
         ver = "unknown"
     return {"name": "mantegle-rpc", "version": ver, "protocol_version": PROTOCOL_VERSION,
             "capabilities": ["events", "progress", "async_render", "queue", "cancel"],
-            "methods": sorted(REGISTRY), "ffmpeg": bool(common.FFMPEG and common.FFPROBE)}
+            "methods": sorted(REGISTRY), "ffmpeg": bool(common.FFMPEG and common.FFPROBE),
+            # P53: the paths actually in use, so the settings panel and the diagnostics bundle can show them.
+            "ffmpeg_path": common.FFMPEG, "ffprobe_path": common.FFPROBE}
 
 
 @rpc_method("probe_stabilisation", slow=True)

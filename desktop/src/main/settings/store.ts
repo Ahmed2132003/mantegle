@@ -3,6 +3,8 @@
 import { DEFAULT_SETTINGS, normaliseSettings } from './schema';
 import type { Settings } from './schema';
 
+export type { Settings };
+
 export const SETTINGS_FILE = 'settings.json';
 
 export interface SettingsIo {

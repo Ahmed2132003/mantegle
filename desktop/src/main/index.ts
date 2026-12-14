@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import { dirname, join, resolve } from 'node:path';
 import { LUT_EXTENSIONS } from '../shared/projectLuts';
-import { IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod } from '../shared/ipc';
+import { DEFAULT_APP_SETTINGS, IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod, isSettingsMethod } from '../shared/ipc';
 import type { MenuCommand, ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
 import { parseCleanupItems } from './project/cacheCleanup';
@@ -16,19 +16,73 @@ import { writeTextFile } from './project/textFile';
 import { QueueError, RenderQueue } from './queue/RenderQueue';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
 import { resolveSidecarLaunch } from './sidecarLaunch';
+import { runSettings, settingsStoreFor } from './settings/ipc';
 
 let sidecar: SidecarManager | null = null;
+/** P53: the settings in force. Loaded before the sidecar starts, so an override is in place from the first launch. */
+let settings = { ...DEFAULT_APP_SETTINGS };
 let quitting = false;
 
 // Dev vs packaged resolution lives in ./sidecarLaunch.
-function sidecarLaunch(): { pythonPath: string; args: string[]; cwd: string } {
+function sidecarLaunch() {
   return resolveSidecarLaunch({
     isPackaged: app.isPackaged,
     platform: process.platform,
     resourcesPath: process.resourcesPath,
     appPath: resolve(app.getAppPath()),
     env: process.env,
+    // P53: where the settings say ffmpeg, the cache and the models live.
+    overrides: { ffmpegPath: settings.ffmpegPath, cacheDir: settings.cacheDir, modelsDir: settings.modelsDir },
   });
+}
+
+/** The fields the engine reads from its environment; changing one means the process must be started again to see it. */
+function launchRelevant(a: typeof settings, b: typeof settings): boolean {
+  return a.ffmpegPath !== b.ffmpegPath || a.cacheDir !== b.cacheDir || a.modelsDir !== b.modelsDir;
+}
+
+/** Stop and start the same manager with the new environment: listeners, the queue and every IPC handler stay as they are. */
+function restartSidecar(): void {
+  const mgr = sidecar;
+  if (!mgr) {
+    startSidecar();
+    return;
+  }
+  const launch = sidecarLaunch();
+  void mgr
+    .stop()
+    .then(() => {
+      mgr.setLaunchEnv(launch.env);
+      return mgr.start();
+    })
+    .catch((err: unknown) =>
+      broadcast(IPC_CHANNELS.sidecarLog, {
+        seq: -1,
+        ts: Date.now(),
+        level: 'error',
+        source: 'manager',
+        message: `restart after a settings change failed: ${String(err)}`,
+      }),
+    );
+}
+
+function registerSettingsIpc(): void {
+  const store = settingsStoreFor(app.getPath('userData'));
+  ipcMain.handle(
+    IPC_CHANNELS.settingsInvoke,
+    async (_e, method: unknown, params: unknown): Promise<RpcOutcome<unknown>> => {
+      if (!isSettingsMethod(method)) return fail('METHOD_NOT_FOUND', 'settings method is not allowed');
+      const outcome = await runSettings(method, params, store);
+      if (!outcome.ok) return outcome;
+      if (method === 'save') {
+        const before = settings;
+        settings = outcome.result.settings;
+        // A saved setting the running engine cannot see would be a setting that does nothing.
+        if (launchRelevant(before, settings)) restartSidecar();
+      }
+      return outcome;
+    },
+  );
 }
 
 function broadcast(channel: string, payload: unknown): void {
@@ -382,9 +436,17 @@ function start(): void {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   installAppMenu({ send: sendMenuCommand });
   registerProjectIpc();
+  registerSettingsIpc();
+  // Read before the sidecar starts, so the first launch already uses the chosen ffmpeg and folders.
+  try {
+    const loaded = await settingsStoreFor(app.getPath('userData')).load();
+    settings = loaded.settings;
+  } catch {
+    settings = { ...DEFAULT_APP_SETTINGS };
+  }
   startSidecar();
   start();
   app.on('activate', () => {

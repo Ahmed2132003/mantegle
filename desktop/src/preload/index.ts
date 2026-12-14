@@ -6,6 +6,7 @@ import type {
   MantegleMenuApi,
   MantegleProjectApi,
   MantegleQueueApi,
+  MantegleSettingsApi,
   QueueJob,
   SidecarEvent,
   SidecarLogEntry,
@@ -63,3 +64,9 @@ const queueApi: MantegleQueueApi = {
   onChange: (listener) => subscribe<QueueJob>(IPC_CHANNELS.queueEvent, listener),
 };
 contextBridge.exposeInMainWorld('mantegleQueue', queueApi);
+
+// Settings (P53): one narrow invoke, the method allowlist is enforced in the main process.
+const settingsApi: MantegleSettingsApi = {
+  invoke: (method, params) => ipcRenderer.invoke(IPC_CHANNELS.settingsInvoke, method, params),
+};
+contextBridge.exposeInMainWorld('mantegleSettings', settingsApi);

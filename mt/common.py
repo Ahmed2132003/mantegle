@@ -84,6 +84,15 @@ from PIL import ImageColor  # noqa: E402  (used by c_color)
 
 def _find_tool(name):
     exe = name + (".exe" if os.name == "nt" else "")
+    # P53: the app can point at its own copy (settings > ffmpeg path). A path that is not there is ignored, so a wrong
+    # setting degrades to the normal search instead of breaking every render.
+    override = os.environ.get("MANTEGLE_%s" % name.upper())
+    if override:
+        cand = Path(override)
+        if cand.is_dir():
+            cand = cand / exe
+        if cand.is_file():
+            return str(cand)
     if getattr(sys, "frozen", False):      # packaged engine: the bundled build wins over PATH
         bundled = resource_root() / "bin" / exe
         if bundled.is_file():
