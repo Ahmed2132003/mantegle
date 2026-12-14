@@ -17,6 +17,7 @@ const SAVED: AppSettings = {
   cacheLimitMb: 2048,
   language: 'ar',
   encoder: 'h264_nvenc',
+  firstRunDone: true,
 };
 
 function harness(script: Partial<SettingsBridge> = {}) {
@@ -26,6 +27,8 @@ function harness(script: Partial<SettingsBridge> = {}) {
     pickFolder: vi.fn(async () => ({ ok: true as const, result: 'D:\\picked' })),
     cacheSize: vi.fn(async () => ({ ok: true as const, result: { bytes: 1024 * 1024 * 12.4, files: 30 } })),
     clearCache: vi.fn(async () => ({ ok: true as const, result: { cleared: true } })),
+    diagnostics: vi.fn(async () => ({ ok: true as const, result: { path: 'C:\\diag.txt' } })),
+    updateCheck: vi.fn(async () => ({ ok: true as const, result: { enabled: false, available: null, error: null } })),
     ...script,
   };
   return { bridge };
@@ -119,6 +122,28 @@ describe('SettingsPanel', () => {
     await waitFor(() => expect(screen.getByText('Clear cache')).toBeTruthy());
     fireEvent.click(screen.getByText('Clear cache'));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('not a cache folder this app owns'));
+  });
+
+  it('saves a diagnostics bundle and says where it went', async () => {
+    const { bridge } = harness();
+    render(<SettingsPanel bridge={bridge} />);
+    await waitFor(() => expect(screen.getByText('Save diagnostics...')).toBeTruthy());
+    fireEvent.click(screen.getByText('Save diagnostics...'));
+    await waitFor(() => expect(bridge.diagnostics).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('C:\\diag.txt'));
+  });
+
+  it('will not check for updates until an https feed is set, then reports what the feed says', async () => {
+    const { bridge } = harness({
+      updateCheck: vi.fn(async () => ({ ok: true as const, result: { enabled: true, available: '1.4.0', error: null } })),
+    });
+    render(<SettingsPanel bridge={bridge} />);
+    await waitFor(() => expect(screen.getByText('Check for updates')).toBeTruthy());
+    expect((screen.getByText('Check for updates') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Update feed'), { target: { value: 'https://releases.example.com/feed' } });
+    expect((screen.getByText('Check for updates') as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByText('Check for updates'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Version 1.4.0 is available'));
   });
 
   it('renders every control at the widths we use', async () => {

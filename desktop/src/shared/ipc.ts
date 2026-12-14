@@ -66,9 +66,13 @@ export interface SettingsMethods {
   cacheSize: { params: { dir: string }; result: { bytes: number; files: number } };
   /** Empty a cache folder the app owns; anything else comes back `cleared: false` with the reason. */
   clearCache: { params: { dir: string }; result: { cleared: boolean; reason?: string } };
+  /** Write a diagnostic bundle (versions, sanitised settings, logs) to a file the user picks; null = cancelled. */
+  diagnostics: { params: void; result: { path: string | null } };
+  /** Ask the configured feed once. Off unless an https feed is set; never downloads. */
+  updateCheck: { params: void; result: { enabled: boolean; available: string | null; error: string | null } };
 }
 export type SettingsMethodName = keyof SettingsMethods;
-export const SETTINGS_METHODS = ['get', 'save', 'cacheSize', 'clearCache'] as const satisfies readonly SettingsMethodName[];
+export const SETTINGS_METHODS = ['get', 'save', 'cacheSize', 'clearCache', 'diagnostics', 'updateCheck'] as const satisfies readonly SettingsMethodName[];
 export function isSettingsMethod(value: unknown): value is SettingsMethodName {
   return typeof value === 'string' && (SETTINGS_METHODS as readonly string[]).includes(value);
 }
@@ -146,6 +150,11 @@ export interface RpcMethods {
       capabilities: unknown;
       methods: unknown;
       ffmpeg: unknown;
+      /** P53: the paths actually in use, and what the first-run wizard reports. */
+      ffmpeg_path?: string | null;
+      ffprobe_path?: string | null;
+      raqm?: boolean;
+      arabic_mode?: string;
     };
   };
   probe_stabilisation: { params: void; result: { available: boolean; reason: 'ffmpeg_missing' | 'filters_missing' | null } };

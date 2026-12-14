@@ -19,6 +19,9 @@ import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
 import { resolveSidecarLaunch } from './sidecarLaunch';
 import { runSettings, settingsStoreFor } from './settings/ipc';
 import { appendCrash, crashFromError, crashLogPath, formatCrash } from './settings/crash';
+import { buildDiagnosticBundle } from './settings/sanitise';
+import { checkOnce } from './settings/updater';
+import type { UpdaterLike } from './settings/updater';
 import type { CrashRecord } from './settings/crash';
 
 let sidecar: SidecarManager | null = null;
@@ -98,12 +101,59 @@ function registerCrashHandlers(): void {
   );
 }
 
+/** P53: the bundle the diagnostics button writes: versions, sanitised settings, and the sidecar's own log. */
+async function writeDiagnostics(): Promise<{ path: string | null }> {
+  const userData = app.getPath('userData');
+  const context = { home: app.getPath('home'), appData: userData, userName: userInfo().username };
+  const logs = (sidecar?.getLogs() ?? [])
+    .map((entry) => `[${new Date(entry.ts).toISOString()}] ${entry.level} ${entry.source}: ${entry.message}`)
+    .join('\n');
+  const text = buildDiagnosticBundle({
+    app: {
+      name: 'Mantegle',
+      version: app.getVersion(),
+      electron: process.versions.electron ?? '',
+      chrome: process.versions.chrome ?? '',
+      node: process.versions.node ?? '',
+      platform: process.platform,
+      arch: process.arch,
+    },
+    engine: { ffmpeg_path: settings.ffmpegPath || 'auto' },
+    settings: { ...settings } as unknown as Record<string, unknown>,
+    logs,
+    context,
+  });
+  const picked = await dialog.showSaveDialog({
+    title: 'Save diagnostics',
+    defaultPath: join(app.getPath('documents'), 'mantegle-diagnostics.txt'),
+    filters: [{ name: 'Diagnostics', extensions: ['txt'] }],
+  });
+  if (picked.canceled || !picked.filePath) return { path: null };
+  await writeFile(picked.filePath, text, 'utf8');
+  return { path: picked.filePath };
+}
+
 function registerSettingsIpc(): void {
   const store = settingsStoreFor(app.getPath('userData'));
   ipcMain.handle(
     IPC_CHANNELS.settingsInvoke,
     async (_e, method: unknown, params: unknown): Promise<RpcOutcome<unknown>> => {
       if (!isSettingsMethod(method)) return fail('METHOD_NOT_FOUND', 'settings method is not allowed');
+      if (method === 'updateCheck') {
+        // electron-updater is loaded only here, so nothing about it runs while updates are off.
+        const state = await checkOnce(settings, async () => {
+          const mod = await import('electron-updater');
+          return mod.autoUpdater as unknown as UpdaterLike;
+        });
+        return { ok: true, result: state };
+      }
+      if (method === 'diagnostics') {
+        try {
+          return { ok: true, result: await writeDiagnostics() };
+        } catch (err) {
+          return fail('DIAGNOSTICS_FAILED', String(err));
+        }
+      }
       const outcome = await runSettings(method, params, store, {
         // Only these folders may be measured or cleared: the app's own cache, and the open project's.
         roots: () => {

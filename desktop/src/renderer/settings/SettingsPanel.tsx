@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react';
 import { DEFAULT_APP_SETTINGS } from '../../shared/ipc';
 import type { AppSettings, SettingsResult } from '../../shared/ipc';
 import { formatBytes, parseCacheLimit, savedMessage, settingsProblems } from './settingsModel';
+import { FirstRunWizard } from './FirstRunWizard';
 
 type Outcome<T> = { ok: true; result: T } | { ok: false; error: { code: string; message: string } };
 
@@ -15,6 +16,8 @@ export interface SettingsBridge {
   /** '' asks for the folder the app uses when none is set. */
   cacheSize(dir: string): Promise<Outcome<{ bytes: number; files: number }>>;
   clearCache(dir: string): Promise<Outcome<{ cleared: boolean; reason?: string }>>;
+  diagnostics(): Promise<Outcome<{ path: string | null }>>;
+  updateCheck(): Promise<Outcome<{ enabled: boolean; available: string | null; error: string | null }>>;
 }
 
 const notAvailable = { ok: false as const, error: { code: 'NO_BRIDGE', message: 'the app bridge is not available' } };
@@ -25,6 +28,8 @@ const defaultBridge: SettingsBridge = {
   pickFolder: () => window.mantegleProject?.invoke('pickFile', { kind: 'folder' }) ?? Promise.resolve(notAvailable),
   cacheSize: (dir) => window.mantegleSettings?.invoke('cacheSize', { dir }) ?? Promise.resolve(notAvailable),
   clearCache: (dir) => window.mantegleSettings?.invoke('clearCache', { dir }) ?? Promise.resolve(notAvailable),
+  diagnostics: () => window.mantegleSettings?.invoke('diagnostics') ?? Promise.resolve(notAvailable),
+  updateCheck: () => window.mantegleSettings?.invoke('updateCheck') ?? Promise.resolve(notAvailable),
 };
 
 export function SettingsPanel({
@@ -107,6 +112,39 @@ export function SettingsPanel({
       }
       setCache({ bytes: 0, files: 0 });
       setMessage({ kind: 'ok', text: 'Cache cleared.' });
+    })();
+  };
+
+  const diagnostics = (): void => {
+    void (async () => {
+      const outcome = await bridge.diagnostics();
+      if (!outcome.ok) {
+        setMessage({ kind: 'error', text: `${outcome.error.code}: ${outcome.error.message}` });
+        return;
+      }
+      setMessage({ kind: 'ok', text: outcome.result.path ? `Diagnostics saved to ${outcome.result.path}` : 'Diagnostics not saved.' });
+    })();
+  };
+
+  const checkUpdates = (): void => {
+    void (async () => {
+      const state = await bridge.updateCheck();
+      if (!state.ok) {
+        setMessage({ kind: 'error', text: `${state.error.code}: ${state.error.message}` });
+        return;
+      }
+      if (!state.result.enabled) {
+        setMessage({ kind: 'ok', text: 'Updates are off: no feed is set.' });
+        return;
+      }
+      if (state.result.error) {
+        setMessage({ kind: 'error', text: `The feed could not be reached: ${state.result.error}` });
+        return;
+      }
+      setMessage({
+        kind: 'ok',
+        text: state.result.available ? `Version ${state.result.available} is available.` : 'This is the newest version.',
+      });
     })();
   };
 
@@ -207,10 +245,36 @@ export function SettingsPanel({
       </div>
       <p>No update request is made until an https feed is set here.</p>
       <div>
+        <button
+          type="button"
+          onClick={checkUpdates}
+          disabled={busy || !/^https:\/\//i.test(settings.updateFeedUrl)}
+          title={/^https:\/\//i.test(settings.updateFeedUrl) ? undefined : 'set an https feed first'}
+        >
+          Check for updates
+        </button>
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <button type="button" onClick={save} disabled={busy || problems.length > 0} title={problems.join('; ') || undefined}>
           Save settings
         </button>
+        <button type="button" onClick={diagnostics} disabled={busy}>
+          Save diagnostics...
+        </button>
       </div>
+      {loaded && !settings.firstRunDone && (
+        <FirstRunWizard
+          onDone={() => {
+            void (async () => {
+              const saved = await bridge.save({ ...settings, firstRunDone: true });
+              if (saved.ok) {
+                setSettings(saved.result.settings);
+                setMessage({ kind: 'ok', text: savedMessage(saved.result) });
+              }
+            })();
+          }}
+        />
+      )}
       {problems.length > 0 && <p role="status">{problems.join('; ')}</p>}
       {busy && <p role="status">Saving...</p>}
       {message && <p role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}</p>}

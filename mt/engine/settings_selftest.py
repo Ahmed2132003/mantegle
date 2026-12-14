@@ -64,5 +64,9 @@ def run_p53(rec):
         ok = "ffmpeg_path" in hello and "ffprobe_path" in hello and hello["ffmpeg"] == bool(hello["ffmpeg_path"] and hello["ffprobe_path"])
         rec("P53 settings: hello reports the ffmpeg paths in use", "PASS" if ok else "FAIL",
             "ffmpeg_path=%s ffprobe_path=%s" % (hello.get("ffmpeg_path"), hello.get("ffprobe_path")))
+
+        ok = hello.get("arabic_mode") in ("raqm", "reshape") and hello.get("raqm") == (hello.get("arabic_mode") == "raqm")
+        rec("P53 settings: hello reports the Arabic shaping mode the wizard shows", "PASS" if ok else "FAIL",
+            "arabic_mode=%s raqm=%s" % (hello.get("arabic_mode"), hello.get("raqm")))
     finally:
         shutil.rmtree(work, ignore_errors=True)
