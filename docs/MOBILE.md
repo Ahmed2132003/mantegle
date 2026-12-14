@@ -121,3 +121,11 @@ is why a still that the engine refuses reads as the engine's own reason on scree
   submits it under a fresh key).
 
 The client key is the contract that makes all of it safe: the server answers a repeated key with the job it already has.
+
+## Download, gallery, share, notification (P50B)
+
+- `lib/features/render/download_service.dart` - `ResumableDownload` over a `DownloadTransport` (Range requests) and a
+  `DownloadFile` (the partial file on disk): resumes from the file's length, retries, verifies the total.
+- `lib/features/render/share_service.dart` - `ShareService` with the three plugin calls (gal, share_plus,
+  flutter_local_notifications) behind an interface. **Unverified here: they need a real device.**
+- `lib/features/render/render_result.dart` - the finished-render screen: download again, save to gallery, share.
