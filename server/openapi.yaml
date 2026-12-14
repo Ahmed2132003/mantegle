@@ -234,7 +234,8 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Job'
+                type: object
+                additionalProperties: {}
           description: ''
   /api/jobs/{id}/cancel/:
     post:
@@ -977,6 +978,9 @@ components:
         timeout_seconds:
           type: integer
           minimum: 1
+        client_key:
+          type: string
+          maxLength: 64
       required:
       - cfg
     KindEnum:

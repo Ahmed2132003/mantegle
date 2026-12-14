@@ -111,3 +111,13 @@ field the server checks, and an error comes back with the field's own path.
 
 The app never invents template defaults: it sends the cfg it built from the manifest and shows the server's answer, which
 is why a still that the engine refuses reads as the engine's own reason on screen.
+
+## Render, queue and history (P50A)
+
+- `lib/features/render/render_service.dart` - submit with a client key, follow to done, cancel, download.
+- `lib/features/render/render_queue.dart` - the offline queue: saved before the network, drained on start, one job per
+  client key, and a submitted item is reconciled with the server rather than resubmitted.
+- `lib/features/history/` - the job list with state, progress, cancel and "run again" (which fetches the job's cfg and
+  submits it under a fresh key).
+
+The client key is the contract that makes all of it safe: the server answers a repeated key with the job it already has.
