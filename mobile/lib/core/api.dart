@@ -146,6 +146,30 @@ class ApiClient {
     return Project.fromJson(json);
   }
 
+  /// The raw calls the upload service needs: JSON in, JSON out, and bytes up.
+  Future<Map<String, dynamic>> getJson(String path) => _get(path);
+
+  Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body) => _post(path, body);
+
+  Future<Map<String, dynamic>> putBytes(String path, List<int> bytes) async {
+    try {
+      final response = await _dio.put<Map<String, dynamic>>(
+        path,
+        data: Stream.fromIterable([bytes]),
+        options: Options(
+          headers: {
+            if (token != null) 'Authorization': 'Token $token',
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': bytes.length,
+          },
+        ),
+      );
+      return response.data ?? <String, dynamic>{};
+    } catch (error) {
+      throw apiErrorFrom(error);
+    }
+  }
+
   Account _account(Map<String, dynamic> json) => Account.fromJson(json);
 
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
