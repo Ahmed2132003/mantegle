@@ -167,7 +167,7 @@ class PreviewTests(TestCase):
 
     def test_an_unknown_model_is_refused(self):
         r = self.client.post("/api/projects/%s/captions/transcribe/" % self.project.pk,
-                             {"asset": str(self.asset.pk), "model": "enormous"}, format="json")
+                             {"asset": str(self.asset.pk), "model": "large-v3"}, format="json")
         self.assertEqual(400, r.status_code, r.data)
 
     def test_the_preview_endpoints_need_a_signed_in_user(self):

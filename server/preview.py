@@ -270,7 +270,8 @@ class CaptionsView(APIView):
 class TranscribeRequest(serializers.Serializer):
     asset = serializers.CharField()
     language = serializers.CharField(required=False, allow_blank=True, default="auto")
-    model = serializers.ChoiceField(choices=("tiny", "base", "small", "medium", "large-v3"), default="base")
+    # The engine's own set (mt.ai.transcribe.MODELS): anything else would be refused by the engine after a queue wait.
+    model = serializers.ChoiceField(choices=("tiny", "base", "small", "medium"), default="base")
 
 
 class TranscribeView(APIView):

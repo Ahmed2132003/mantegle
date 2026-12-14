@@ -1027,14 +1027,12 @@ components:
       - base
       - small
       - medium
-      - large-v3
       type: string
       description: |-
         * `tiny` - tiny
         * `base` - base
         * `small` - small
         * `medium` - medium
-        * `large-v3` - large-v3
     PatchedProject:
       type: object
       properties:
