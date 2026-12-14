@@ -192,3 +192,31 @@ def _saved_entries():
         out.append({"id": tid, "name": path.stem, "desc": "", "coming_soon": False, "saved": True, "path": str(path),
                     "status": _schema.template_status(issues), "issues": [i._asdict() for i in issues]})
     return out
+
+
+def apply_brand(job, brand, template_id=None):
+    """A brand kit applied to a job through its template's manifest (P52).
+
+    -> {"job": <new job>, "applied": [...], "skipped": [...]}. Raises EngineError when the job's template has no manifest,
+    so a caller knows the brand could not be placed rather than silently getting the job back unchanged."""
+    from mt.engine import packs as _packs
+    tid = template_id if template_id is not None else (job or {}).get("template", 1)
+    try:
+        manifest = get_manifest(int(tid))
+    except EngineError:
+        raise
+    except Exception as exc:
+        raise EngineError("BRAND_NO_TEMPLATE", "the job has no template to apply a brand to", {"error": str(exc)}) from exc
+    try:
+        return _packs.apply_brand_kit(job, brand, manifest)
+    except _packs.PackError as exc:
+        raise EngineError(exc.code, exc.message) from None
+
+
+def read_pack(path, into=None):
+    """A pack validated (and optionally extracted): mt.engine.packs.read_pack, with its errors as EngineError."""
+    from mt.engine import packs as _packs
+    try:
+        return _packs.read_pack(path, into=into)
+    except _packs.PackError as exc:
+        raise EngineError(exc.code, exc.message) from None
