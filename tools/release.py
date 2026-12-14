@@ -46,8 +46,13 @@ def check(results, with_matrix, skip_selftest=False):
         results.append(("engine selftest", True, "skipped (--skip-selftest); run python montage.py --selftest"))
     else:
         selftest = _run([sys.executable, "montage.py", "--selftest"])
-        tail = (selftest.stdout or selftest.stderr).strip().splitlines()[-1:] or [""]
-        results.append(("engine selftest", selftest.returncode == 0, tail[0][:120]))
+        output = (selftest.stdout or "") + (selftest.stderr or "")
+        tail = output.strip().splitlines()[-1:] or [""]
+        detail = tail[0][:120]
+        # Still a failure - but name the one reason a machine can be expected to produce, so nobody hunts for it again.
+        if selftest.returncode != 0 and "NO RECOMMENDED ARABIC FONT ON THIS MACHINE" in output:
+            detail += " (the failure is the Arabic-font golden check: no recommended font installed - see docs/KNOWN-ISSUES.md)"
+        results.append(("engine selftest", selftest.returncode == 0, detail))
 
     if with_matrix:
         matrix = _run([sys.executable, "tools/e2e_matrix.py"])
