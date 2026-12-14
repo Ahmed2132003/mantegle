@@ -71,6 +71,12 @@ def _selftest_p52(rec, quiet, feed, A, tmp):
     run_p52(rec)
 
 
+@selftest_check("P52B: brand kits and packs over the sidecar RPC")
+def _selftest_p52b(rec, quiet, feed, A, tmp):
+    from mt.engine.packs_rpc_selftest import run_p52b
+    run_p52b(rec)
+
+
 @selftest_check("P11: JSON-RPC sidecar server (NDJSON over stdin/stdout)")
 def _selftest_p11(rec, quiet, feed, A, tmp):
     from mt.engine.rpc_selftest import run_p11

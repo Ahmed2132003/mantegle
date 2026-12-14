@@ -715,8 +715,6 @@ def _get_saved_template(srv, p):
 
 @rpc_method("save_template")
 def _save_template(srv, p):
-    import re
-    from mt.engine import schema as sc
     name = _need(p, "name", str)
     tpl = p.get("template")
     if not isinstance(tpl, dict):
@@ -724,6 +722,13 @@ def _save_template(srv, p):
     overwrite = p.get("overwrite", False)
     if not isinstance(overwrite, bool):
         raise _err("INVALID_ARGUMENT", "'overwrite' must be true or false", {"param": "overwrite"})
+    return _write_saved_template(name, tpl, overwrite)
+
+
+def _write_saved_template(name, tpl, overwrite):
+    """Write templates/<safe name>.json (the rule of mt.ask.maybe_save_template). Shared by save_template and a pack style."""
+    import re
+    from mt.engine import schema as sc
     if not name:
         raise _err("INVALID_ARGUMENT", "'name' must not be empty", {"param": "name"})
     safe = re.sub(r"[^\w\- ]+", "", name, flags=re.UNICODE).strip() or "template"      # the rule of mt.ask.maybe_save_template
@@ -759,6 +764,173 @@ def _list_fonts(srv, p):
     except OSError:
         paths = []
     return {"fonts": [{"name": Path(f).stem, "file": Path(f).name, "path": str(f)} for f in paths]}
+
+
+# ---- brand kits and template packs (P52, additive; docs/RPC.md) ---------------------------------------------------
+def _packs():
+    from mt.engine import packs
+    return packs
+
+
+def _brand_doc(p, key="brand"):
+    """A brand kit as an object or as a path to a *.mtbrand/*.json file -> (document, path or None)."""
+    value = p.get(key)
+    try:
+        if isinstance(value, str):
+            if not value.strip():
+                raise _err("INVALID_ARGUMENT", "'%s' must be a brand kit object or a file path" % key, {"param": key})
+            return _packs().load_brand_kit(value), value
+        if isinstance(value, dict):
+            return _packs().validate_brand_kit(value), None
+    except _packs().PackError as e:
+        raise _err(e.code, e.message, {"param": key}) from None
+    raise _err("INVALID_ARGUMENT", "'%s' must be a brand kit object or a file path" % key, {"param": key})
+
+
+@rpc_method("brand_read")
+def _brand_read(srv, p):
+    """A brand kit file, validated -> {brand, path}. The desktop panel fills its form from this instead of parsing JSON."""
+    path = _need(p, "path", str)
+    try:
+        return {"brand": _packs().load_brand_kit(path), "path": path}
+    except _packs().PackError as e:
+        raise _err(e.code, e.message, {"path": path}) from None
+
+
+@rpc_method("apply_brand")
+def _apply_brand(srv, p):
+    """Put a brand kit into the job through the job's template manifest -> {job, applied, skipped, brand_path}."""
+    job = _job(p)
+    brand, path = _brand_doc(p)
+    template_id = p.get("template_id")
+    if template_id is not None and isinstance(template_id, bool):
+        raise _err("INVALID_ARGUMENT", "'template_id' must be a number or a template name", {"param": "template_id"})
+    out = _eng().apply_brand(job, brand, template_id)
+    out["brand_path"] = path
+    return out
+
+
+@rpc_method("packs_list")
+def _packs_list(srv, p):
+    """Installed packs under `dir` (<dir>/<pack>/pack.json), read without extracting anything -> {dir, packs}."""
+    from pathlib import Path
+    base = Path(_need(p, "dir", str))
+    packs = []
+    if base.is_dir():
+        for entry in sorted(base.iterdir()):
+            document_path = entry / "pack.json"
+            if not entry.is_dir() or not document_path.is_file():
+                continue
+            item = {"folder": str(entry), "name": entry.name, "version": None, "license": "", "notes": "",
+                    "styles": [], "fonts": [], "images": [], "error": None}
+            try:
+                document = json.loads(document_path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError) as e:
+                item["error"] = "pack.json is not readable: %s" % e
+                packs.append(item)
+                continue
+            if not isinstance(document, dict):
+                item["error"] = "pack.json is not a JSON object"
+                packs.append(item)
+                continue
+
+            def names(key):
+                return [str(x.get("name") or "") for x in document.get(key) or [] if isinstance(x, dict)]
+
+            item.update(name=str(document.get("name") or entry.name), version=document.get("version"),
+                        license=str(document.get("license") or ""), notes=str(document.get("notes") or ""),
+                        styles=[{"name": str(x.get("name") or Path(str(x.get("path") or "")).stem),
+                                 "path": str(x.get("path") or "")}
+                                for x in document.get("styles") or [] if isinstance(x, dict)],
+                        fonts=names("fonts"), images=names("images"))
+            packs.append(item)
+    return {"dir": str(base), "packs": packs}
+
+
+@rpc_method("packs_install")
+def _packs_install(srv, p):
+    """Validate a pack and extract it into `into`; nothing is written before every check passes."""
+    path = _need(p, "path", str)
+    into = _need(p, "into", str)
+    try:
+        result = _packs().read_pack(path, into=into)
+    except _packs().PackError as e:
+        raise _err(e.code, e.message, {"path": path}) from None
+    document = result["document"]
+    return {"path": path, "into": into, "name": str(document.get("name") or ""), "version": document.get("version"),
+            "license": str(document.get("license") or ""), "notes": str(document.get("notes") or ""),
+            "styles": [{"name": name, "template": style.get("template")} for name, style in result["styles"].items()],
+            "files": sorted(result["files"])}
+
+
+@rpc_method("packs_export")
+def _packs_export(srv, p):
+    """Write a pack from saved styles (`styles` = paths of saved-style files) plus a licence -> {path, document}."""
+    path = _need(p, "path", str)
+    name = _need(p, "name", str)
+    listed = p.get("styles")
+    if not isinstance(listed, list) or not listed:
+        raise _err("INVALID_ARGUMENT", "'styles' must be a non-empty list of saved-style paths", {"param": "styles"})
+    styles = []
+    for item in listed:
+        if not isinstance(item, str):
+            raise _err("INVALID_ARGUMENT", "'styles' must be a list of saved-style paths", {"param": "styles"})
+        source = _saved_path(item)
+        try:
+            template = json.loads(source.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            raise _err("TEMPLATE_UNREADABLE", "cannot read '%s': %s" % (source.name, e), {"path": str(source)}) from e
+        if not isinstance(template, dict):
+            raise _err("TEMPLATE_UNREADABLE", "'%s' is not a JSON object" % source.name, {"path": str(source)})
+        styles.append({"name": str(template.get("name") or source.stem), "template": template.get("template"),
+                       "cfg": template.get("cfg") or {}})
+    license = p.get("license", "")
+    if not isinstance(license, str):
+        raise _err("INVALID_ARGUMENT", "'license' must be a string", {"param": "license"})
+    notes = p.get("notes", "")
+    if not isinstance(notes, str):
+        raise _err("INVALID_ARGUMENT", "'notes' must be a string", {"param": "notes"})
+    version = p.get("version", 1)
+    if isinstance(version, str) and version.strip().isdigit():
+        version = int(version.strip())
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise _err("INVALID_ARGUMENT", "'version' must be a positive integer", {"param": "version"})
+    for key in ("fonts", "images"):
+        if not isinstance(p.get(key) or [], list):
+            raise _err("INVALID_ARGUMENT", "'%s' must be a list of file paths" % key, {"param": key})
+    try:
+        document = _packs().export_pack(path, name, styles, fonts=p.get("fonts") or [], images=p.get("images") or [],
+                                       license=license, version=version, notes=notes)
+    except _packs().PackError as e:
+        raise _err(e.code, e.message, {"path": path}) from None
+    return {"path": path, "document": document}
+
+
+@rpc_method("packs_save_style")
+def _packs_save_style(srv, p):
+    """An installed pack's style -> a saved style in the gallery (templates/<name>.json). The pack folder is the only place
+    a style is read from: `style` is the member path packs_list returned."""
+    from pathlib import Path
+    base = Path(_need(p, "pack_dir", str)).resolve()
+    member = _need(p, "style", str)
+    candidate = (base / member).resolve()
+    if candidate.parent != (base / "styles") or candidate.suffix.lower() != ".json":
+        raise _err("INVALID_ARGUMENT", "'style' must be a *.json file in the pack's styles folder", {"param": "style"})
+    if not candidate.is_file():
+        raise _err("PACK_MISSING_FILE", "the pack has no style at %s" % member, {"path": str(candidate)})
+    try:
+        template = json.loads(candidate.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise _err("TEMPLATE_UNREADABLE", "cannot read '%s': %s" % (candidate.name, e), {"path": str(candidate)}) from e
+    if not isinstance(template, dict):
+        raise _err("TEMPLATE_UNREADABLE", "'%s' is not a JSON object" % candidate.name, {"path": str(candidate)})
+    name = p.get("name") or template.get("name") or candidate.stem
+    if not isinstance(name, str):
+        raise _err("INVALID_ARGUMENT", "'name' must be a string", {"param": "name"})
+    overwrite = p.get("overwrite", False)
+    if not isinstance(overwrite, bool):
+        raise _err("INVALID_ARGUMENT", "'overwrite' must be true or false", {"param": "overwrite"})
+    return _write_saved_template(name, template, overwrite)
 
 
 # ---- entry point ------------------------------------------------------------------------------------------------

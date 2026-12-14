@@ -29,6 +29,51 @@ export type CloudOutcome =
 export const PROTOCOL_VERSION = 1;
 
 type Obj = Record<string, unknown>;
+
+/** One row of `list_templates`; a saved style also carries the file `path` and `saved: true`. */
+export interface TemplateEntry {
+  id: number | string;
+  name: string;
+  desc?: string;
+  coming_soon?: boolean;
+  saved?: boolean;
+  path?: string;
+  status?: string;
+  issues?: unknown[];
+  [key: string]: unknown;
+}
+
+/** P52: a brand kit file (`format: "mtbrand"`). Colours are hex; fonts are file names. */
+export interface BrandKit {
+  format: 'mtbrand';
+  format_version: 1;
+  name: string;
+  role?: string;
+  tagline?: string;
+  colours?: Record<string, string>;
+  fonts?: Record<string, string>;
+  logo?: string;
+}
+/** One token the engine placed, and where in the job it landed. */
+export interface BrandPlacement {
+  token: string;
+  path: string;
+  value: string;
+  scope: string;
+}
+/** One pack already installed under the project's `packs` folder. */
+export interface InstalledPack {
+  folder: string;
+  name: string;
+  version: unknown;
+  license: string;
+  notes?: string;
+  /** `path` is the member inside the pack (`styles/Orange.json`), which is what packs_save_style takes. */
+  styles: { name: string; path: string }[];
+  fonts: string[];
+  images: string[];
+  error: string | null;
+}
 type Job = Obj | string;
 interface Cache {
   cache_dir?: string;
@@ -48,7 +93,7 @@ export interface RpcMethods {
     };
   };
   probe_stabilisation: { params: void; result: { available: boolean; reason: 'ffmpeg_missing' | 'filters_missing' | null } };
-  list_templates: { params: { include_saved?: boolean }; result: { templates: unknown[] } };
+  list_templates: { params: { include_saved?: boolean }; result: { templates: TemplateEntry[] } };
   get_manifest: { params: { template_id: number | string }; result: Obj };
   get_schema: {
     params: { template_id?: number | 'job' | 'saved_template' };
@@ -114,6 +159,39 @@ export interface RpcMethods {
     result: { path: string; status: string; issues: unknown[] };
   };
   list_fonts: { params: void; result: { fonts: unknown[] } };
+  /** P52: a brand kit file, validated by the engine. */
+  brand_read: { params: { path: string }; result: { brand: BrandKit; path: string } };
+  /** P52: the brand put into the job through its template's manifest; `skipped` names the tokens that template cannot take. */
+  apply_brand: {
+    params: { job: Job; brand: BrandKit | string; template_id?: number | string };
+    result: { job: Obj; applied: BrandPlacement[]; skipped: string[]; brand_path: string | null };
+  };
+  /** P52: installed packs under `dir` (reads `<dir>/<pack>/pack.json`, extracts nothing). */
+  packs_list: { params: { dir: string }; result: { dir: string; packs: InstalledPack[] } };
+  /** P52: validate a pack and extract all of it into `into`; a refused pack writes nothing. */
+  packs_install: {
+    params: { path: string; into: string };
+    result: {
+      path: string;
+      into: string;
+      name: string;
+      version: unknown;
+      license: string;
+      notes: string;
+      styles: { name: string; template: unknown }[];
+      files: string[];
+    };
+  };
+  /** P52: one installed style -> a saved style in the gallery (templates/<name>.json). */
+  packs_save_style: {
+    params: { pack_dir: string; style: string; name?: string; overwrite?: boolean };
+    result: { path: string; status: string; issues: unknown[] };
+  };
+  /** P52: write a pack from saved styles (`styles` = saved-style paths) and a licence. */
+  packs_export: {
+    params: { path: string; name: string; styles: string[]; license: string; version?: number; notes?: string; fonts?: string[]; images?: string[] };
+    result: { path: string; document: Obj };
+  };
   /** P21 */
   list_presets: {
     params: void;
@@ -221,6 +299,12 @@ export const RPC_METHODS = [
   'get_saved_template',
   'save_template',
   'list_fonts',
+  'brand_read',
+  'apply_brand',
+  'packs_list',
+  'packs_install',
+  'packs_export',
+  'packs_save_style',
   'list_presets',
   'probe_encoders',
   'list_models',
@@ -374,6 +458,8 @@ export interface ProjectMethods {
   /** Native multi-file dialog; null = cancelled. */
   pickMedia: { params: void; result: string[] | null };
   importLut: { params: { folder: string }; result: { path: string } | null };
+  /** A filtered open dialog; null = cancelled. `kind` picks the filter in the main process, so the renderer cannot ask for any file. */
+  pickFile: { params: { kind: 'pack' | 'brand' | 'image'; title?: string }; result: string | null };
   importBroll: { params: { folder: string; path: string }; result: { path: string } };
   saveBrollAttribution: { params: { folder: string; format: 'csv' | 'md'; text: string }; result: { path: string } | null };
   importMedia: {
@@ -403,6 +489,7 @@ export const PROJECT_METHODS = [
   'relink',
   'pickMedia',
   'importLut',
+  'pickFile',
   'importBroll',
   'saveBrollAttribution',
   'importMedia',

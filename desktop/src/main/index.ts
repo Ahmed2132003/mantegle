@@ -117,6 +117,23 @@ async function runProject(
       await atomicWriteFile(r.filePath, text);
       return { path: r.filePath };
     }
+    case 'pickFile': {
+      // P52: the renderer names a kind, never a filter, so it can only ever open the files this app owns.
+      const kinds: Record<string, { title: string; name: string; extensions: string[] }> = {
+        pack: { title: 'Install a pack', name: 'Mantegle packs', extensions: ['mtpack'] },
+        brand: { title: 'Open a brand kit', name: 'Brand kits', extensions: ['mtbrand', 'json'] },
+        image: { title: 'Choose a logo', name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'svg', 'webp'] },
+      };
+      const kind = kinds[str(p['kind']) ?? ''];
+      if (!kind) throw new ProjectError('INVALID_PARAMS', 'unknown file kind');
+      const title = typeof p['title'] === 'string' && p['title'] ? p['title'] : kind.title;
+      const r = await dialog.showOpenDialog({
+        title,
+        properties: ['openFile'],
+        filters: [{ name: kind.name, extensions: kind.extensions }],
+      });
+      return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+    }
     case 'pickMedia': {
       const r = await dialog.showOpenDialog({
         title: 'Import media',
