@@ -23,8 +23,9 @@ describe('settings IPC', () => {
     const outcome = await runSettings('get', undefined, s);
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
-    expect(outcome.result.settings).toEqual(DEFAULT_APP_SETTINGS);
-    expect(outcome.result.issues[0]).toContain('no settings file yet');
+    const result = outcome.result as { settings: unknown; issues: string[] };
+    expect(result.settings).toEqual(DEFAULT_APP_SETTINGS);
+    expect(result.issues[0]).toContain('no settings file yet');
   });
 
   it('saves what it is given and reads it back', async () => {
@@ -33,7 +34,7 @@ describe('settings IPC', () => {
     expect(save.ok).toBe(true);
     expect(JSON.parse(written() as string).ffmpegPath).toBe('/opt/ff/bin/ffmpeg');
     const read = await runSettings('get', undefined, s);
-    expect(read.ok && read.result.settings.ffmpegPath).toBe('/opt/ff/bin/ffmpeg');
+    expect(read.ok && (read.result as { settings: { ffmpegPath: string } }).settings.ffmpegPath).toBe('/opt/ff/bin/ffmpeg');
   });
 
   it('refuses a method it does not have, and params that are not settings', async () => {

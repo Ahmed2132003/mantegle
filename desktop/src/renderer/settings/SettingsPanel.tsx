@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { DEFAULT_APP_SETTINGS } from '../../shared/ipc';
 import type { AppSettings, SettingsResult } from '../../shared/ipc';
-import { parseCacheLimit, savedMessage, settingsProblems } from './settingsModel';
+import { formatBytes, parseCacheLimit, savedMessage, settingsProblems } from './settingsModel';
 
 type Outcome<T> = { ok: true; result: T } | { ok: false; error: { code: string; message: string } };
 
@@ -12,6 +12,9 @@ export interface SettingsBridge {
   get(): Promise<Outcome<SettingsResult>>;
   save(settings: AppSettings): Promise<Outcome<SettingsResult>>;
   pickFolder(): Promise<Outcome<string | null>>;
+  /** '' asks for the folder the app uses when none is set. */
+  cacheSize(dir: string): Promise<Outcome<{ bytes: number; files: number }>>;
+  clearCache(dir: string): Promise<Outcome<{ cleared: boolean; reason?: string }>>;
 }
 
 const notAvailable = { ok: false as const, error: { code: 'NO_BRIDGE', message: 'the app bridge is not available' } };
@@ -20,6 +23,8 @@ const defaultBridge: SettingsBridge = {
   get: () => window.mantegleSettings?.invoke('get') ?? Promise.resolve(notAvailable),
   save: (settings) => window.mantegleSettings?.invoke('save', { settings }) ?? Promise.resolve(notAvailable),
   pickFolder: () => window.mantegleProject?.invoke('pickFile', { kind: 'folder' }) ?? Promise.resolve(notAvailable),
+  cacheSize: (dir) => window.mantegleSettings?.invoke('cacheSize', { dir }) ?? Promise.resolve(notAvailable),
+  clearCache: (dir) => window.mantegleSettings?.invoke('clearCache', { dir }) ?? Promise.resolve(notAvailable),
 };
 
 export function SettingsPanel({
@@ -34,6 +39,7 @@ export function SettingsPanel({
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cache, setCache] = useState<{ bytes: number; files: number } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -74,6 +80,33 @@ export function SettingsPanel({
       } finally {
         setBusy(false);
       }
+    })();
+  };
+
+  const measure = (): void => {
+    void (async () => {
+      const size = await bridge.cacheSize(settings.cacheDir);
+      if (!size.ok) {
+        setMessage({ kind: 'error', text: `${size.error.code}: ${size.error.message}` });
+        return;
+      }
+      setCache(size.result);
+    })();
+  };
+
+  const clear = (): void => {
+    void (async () => {
+      const outcome = await bridge.clearCache(settings.cacheDir);
+      if (!outcome.ok) {
+        setMessage({ kind: 'error', text: `${outcome.error.code}: ${outcome.error.message}` });
+        return;
+      }
+      if (!outcome.result.cleared) {
+        setMessage({ kind: 'error', text: outcome.result.reason ?? 'the cache was not cleared' });
+        return;
+      }
+      setCache({ bytes: 0, files: 0 });
+      setMessage({ kind: 'ok', text: 'Cache cleared.' });
     })();
   };
 
@@ -127,6 +160,16 @@ export function SettingsPanel({
       </div>
       {pathRow('ffmpegPath', 'ffmpeg', 'empty = the one that comes with the app')}
       {pathRow('cacheDir', 'Cache folder', 'empty = the app folder')}
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ width: 96 }}>Cache</span>
+        <span data-testid="cache-size">{cache ? `${formatBytes(cache.bytes)} in ${cache.files} files` : 'not measured'}</span>
+        <button type="button" onClick={measure} disabled={busy}>
+          Measure
+        </button>
+        <button type="button" onClick={clear} disabled={busy}>
+          Clear cache
+        </button>
+      </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <span style={{ width: 96 }}>Cache limit</span>
         <input aria-label="Cache limit" value={limit} onChange={(event) => setLimit(event.target.value)} style={{ width: 90 }} />

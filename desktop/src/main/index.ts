@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
+import { userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { LUT_EXTENSIONS } from '../shared/projectLuts';
 import { DEFAULT_APP_SETTINGS, IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod, isSettingsMethod } from '../shared/ipc';
@@ -17,8 +18,12 @@ import { QueueError, RenderQueue } from './queue/RenderQueue';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
 import { resolveSidecarLaunch } from './sidecarLaunch';
 import { runSettings, settingsStoreFor } from './settings/ipc';
+import { appendCrash, crashFromError, crashLogPath, formatCrash } from './settings/crash';
+import type { CrashRecord } from './settings/crash';
 
 let sidecar: SidecarManager | null = null;
+/** P53: the open project, so its cache folder can be measured and cleared with the app's own. */
+let projectService: ProjectService | null = null;
 /** P53: the settings in force. Loaded before the sidecar starts, so an override is in place from the first launch. */
 let settings = { ...DEFAULT_APP_SETTINGS };
 let quitting = false;
@@ -66,15 +71,48 @@ function restartSidecar(): void {
     );
 }
 
+/** P53: write a crash down where it can be read later, with paths and the user name taken out. Never throws. */
+function recordCrash(record: CrashRecord): void {
+  const userData = app.getPath('userData');
+  const context = { home: app.getPath('home'), appData: userData, userName: userInfo().username };
+  const path = crashLogPath(userData);
+  void readFile(path, 'utf8')
+    .catch(() => '')
+    .then((existing) => writeFile(path, appendCrash(existing, formatCrash(record, context))))
+    .catch(() => undefined);
+}
+
+/** P53: nothing here swallows a crash; the record is written and the app does what it would have done anyway. */
+function registerCrashHandlers(): void {
+  process.on('uncaughtException', (error) => recordCrash(crashFromError('uncaught-exception', error)));
+  process.on('unhandledRejection', (reason) => recordCrash(crashFromError('unhandled-rejection', reason)));
+  app.on('render-process-gone', (_event, _contents, details) =>
+    recordCrash({ kind: 'renderer-gone', message: details.reason, detail: { exitCode: details.exitCode } }),
+  );
+  app.on('child-process-gone', (_event, details) =>
+    recordCrash({
+      kind: 'child-gone',
+      message: details.reason,
+      detail: { type: details.type, exitCode: details.exitCode, serviceName: details.serviceName },
+    }),
+  );
+}
+
 function registerSettingsIpc(): void {
   const store = settingsStoreFor(app.getPath('userData'));
   ipcMain.handle(
     IPC_CHANNELS.settingsInvoke,
     async (_e, method: unknown, params: unknown): Promise<RpcOutcome<unknown>> => {
       if (!isSettingsMethod(method)) return fail('METHOD_NOT_FOUND', 'settings method is not allowed');
-      const outcome = await runSettings(method, params, store);
+      const outcome = await runSettings(method, params, store, {
+        // Only these folders may be measured or cleared: the app's own cache, and the open project's.
+        roots: () => {
+          const folder = projectService?.currentFolder;
+          return [join(app.getPath('userData'), 'cache'), ...(folder ? [join(folder, 'cache')] : [])];
+        },
+      });
       if (!outcome.ok) return outcome;
-      if (method === 'save') {
+      if (method === 'save' && 'settings' in outcome.result) {
         const before = settings;
         settings = outcome.result.settings;
         // A saved setting the running engine cannot see would be a setting that does nothing.
@@ -230,6 +268,7 @@ function registerProjectIpc(): void {
     // Opening an older .mtproj migrates its job through the sidecar (null while it is not ready).
     migrateJob: sidecarMigrator(() => sidecar),
   });
+  projectService = service;
   const refreshMenu = (): void => {
     void service.recent().then(
       (recent) => installAppMenu({ send: sendMenuCommand, recent }),
@@ -441,6 +480,7 @@ function start(): void {
 }
 
 app.whenReady().then(async () => {
+  registerCrashHandlers();
   installAppMenu({ send: sendMenuCommand });
   registerProjectIpc();
   registerSettingsIpc();

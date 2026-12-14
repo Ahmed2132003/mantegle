@@ -62,9 +62,13 @@ export interface SettingsResult {
 export interface SettingsMethods {
   get: { params: void; result: SettingsResult };
   save: { params: { settings: AppSettings }; result: SettingsResult };
+  /** How much the cache folder holds right now. */
+  cacheSize: { params: { dir: string }; result: { bytes: number; files: number } };
+  /** Empty a cache folder the app owns; anything else comes back `cleared: false` with the reason. */
+  clearCache: { params: { dir: string }; result: { cleared: boolean; reason?: string } };
 }
 export type SettingsMethodName = keyof SettingsMethods;
-export const SETTINGS_METHODS = ['get', 'save'] as const satisfies readonly SettingsMethodName[];
+export const SETTINGS_METHODS = ['get', 'save', 'cacheSize', 'clearCache'] as const satisfies readonly SettingsMethodName[];
 export function isSettingsMethod(value: unknown): value is SettingsMethodName {
   return typeof value === 'string' && (SETTINGS_METHODS as readonly string[]).includes(value);
 }

@@ -30,3 +30,16 @@ export function parseCacheLimit(text: string): number {
 export function savedMessage(result: { settings: AppSettings; issues: string[] }): string {
   return result.issues.length ? `Saved. ${result.issues.join('; ')}` : 'Saved.';
 }
+
+/** "12.4 MB" for a byte count: the same words the main process uses, kept here so the panel needs no round trip. */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value >= 10 || unit === 0 ? Math.round(value) : Math.round(value * 10) / 10} ${units[unit]}`;
+}

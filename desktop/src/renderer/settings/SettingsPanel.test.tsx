@@ -24,6 +24,8 @@ function harness(script: Partial<SettingsBridge> = {}) {
     get: vi.fn(async () => ({ ok: true as const, result: { settings: SAVED, issues: [] } as SettingsResult })),
     save: vi.fn(async (settings: AppSettings) => ({ ok: true as const, result: { settings, issues: [] } as SettingsResult })),
     pickFolder: vi.fn(async () => ({ ok: true as const, result: 'D:\\picked' })),
+    cacheSize: vi.fn(async () => ({ ok: true as const, result: { bytes: 1024 * 1024 * 12.4, files: 30 } })),
+    clearCache: vi.fn(async () => ({ ok: true as const, result: { cleared: true } })),
     ...script,
   };
   return { bridge };
@@ -87,6 +89,36 @@ describe('SettingsPanel', () => {
     });
     render(<SettingsPanel bridge={bridge} />);
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('language "fr"'));
+  });
+
+  it('measures the cache folder and shows the size', async () => {
+    const { bridge } = harness();
+    render(<SettingsPanel bridge={bridge} />);
+    await waitFor(() => expect(screen.getByTestId('cache-size').textContent).toBe('not measured'));
+    fireEvent.click(screen.getByText('Measure'));
+    await waitFor(() => expect(bridge.cacheSize).toHaveBeenCalledWith('C:\\cache'));
+    await waitFor(() => expect(screen.getByTestId('cache-size').textContent).toBe('12 MB in 30 files'));
+  });
+
+  it('clears the cache, and reports a refusal in the main process words', async () => {
+    const { bridge } = harness();
+    render(<SettingsPanel bridge={bridge} />);
+    await waitFor(() => expect(screen.getByText('Clear cache')).toBeTruthy());
+    fireEvent.click(screen.getByText('Clear cache'));
+    await waitFor(() => expect(bridge.clearCache).toHaveBeenCalledWith('C:\\cache'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Cache cleared.'));
+
+    const refused = harness({
+      clearCache: vi.fn(async () => ({
+        ok: true as const,
+        result: { cleared: false, reason: 'that folder is not a cache folder this app owns' },
+      })),
+    });
+    cleanup();
+    render(<SettingsPanel bridge={refused.bridge} />);
+    await waitFor(() => expect(screen.getByText('Clear cache')).toBeTruthy());
+    fireEvent.click(screen.getByText('Clear cache'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('not a cache folder this app owns'));
   });
 
   it('renders every control at the widths we use', async () => {
