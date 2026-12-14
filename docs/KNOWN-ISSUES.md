@@ -2,6 +2,13 @@
 
 Current as of this release. Each line says what is wrong, what it costs you, and what to do meanwhile.
 
+## Golden suite
+
+- **One golden check needs the recommended Arabic font.** `10 T2 stress (long/empty/Arabic/accent)` measures text boxes, and
+  with a fallback font the Arabic headline's first line crosses the accent bar by more than 4 px. On a machine without
+  `Cairo-Bold.ttf` (or `Tajawal-Bold.ttf` / `IBMPlexSansArabic-Bold.ttf`) in `fonts/`, that check fails and the suite reads
+  526 ok / 1 failed. The run now prints a banner saying so at the top. It is an environment requirement, not a product bug.
+
 ## Desktop
 
 - **The Electron window itself is unverified by the automated suite.** The renderer and main process are covered by 637 tests in

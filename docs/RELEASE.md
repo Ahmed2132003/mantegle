@@ -8,7 +8,9 @@ is a claim, not a check, so this page keeps them apart.
 1. **Version consistency**: `desktop/package.json`, `mobile/pubspec.yaml` and the newest `CHANGELOG.md` entry agree.
 2. **The docs this release promises exist**: quickstart (en + ar), templates, AI tools, performance, known issues, build notes,
    this checklist.
-3. **The engine selftest passes**: `python montage.py --selftest`.
+3. **The engine selftest passes**: `python montage.py --selftest`. The release machine must have the recommended
+   Arabic font in `fonts/` - without it one golden check (the T2 stress one) fails by design, and the run prints a banner
+   saying so.
 4. **The E2E matrix passes** (`--with-matrix`): `python tools/e2e_matrix.py` - engine, server, desktop, mobile when Flutter exists.
 5. **The working tree is clean** and the branch is a release branch.
 
