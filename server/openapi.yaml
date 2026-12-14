@@ -572,6 +572,41 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
+  /api/templates/{template_id}/check/:
+    post:
+      operationId: templates_check_create
+      description: 'Check a draft cfg before anything is uploaded or queued: the manifest''s
+        field checks plus the engine''s schema.'
+      parameters:
+      - in: path
+        name: template_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - templates
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Check'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Check'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Check'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
 components:
   schemas:
     Asset:
@@ -647,6 +682,12 @@ components:
       - name
       - sha256
       - size
+    Check:
+      type: object
+      properties:
+        cfg: {}
+      required:
+      - cfg
     ChunkState:
       type: object
       description: 'What one chunk answers: how far the upload has got.'
