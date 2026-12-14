@@ -183,6 +183,34 @@ class ApiClient {
     }
   }
 
+  /// A multipart POST (a package upload). Answers that the caller expects are returned as JSON with their status, so a
+  /// 409 conflict can be read rather than thrown.
+  Future<({int status, Map<String, dynamic> json})> postMultipart(
+    String path, {
+    required Map<String, String> fields,
+    required List<int> fileBytes,
+    required String filename,
+    Set<int> acceptStatuses = const {200, 201},
+  }) async {
+    try {
+      final form = FormData.fromMap({
+        ...fields,
+        'package': MultipartFile.fromBytes(fileBytes, filename: filename),
+      });
+      final response = await _dio.post<Map<String, dynamic>>(
+        path,
+        data: form,
+        options: Options(
+          headers: {if (token != null) 'Authorization': 'Token $token'},
+          validateStatus: (code) => code != null && acceptStatuses.contains(code),
+        ),
+      );
+      return (status: response.statusCode ?? 0, json: response.data ?? <String, dynamic>{});
+    } catch (error) {
+      throw apiErrorFrom(error);
+    }
+  }
+
   /// A POST whose answer is bytes (a PNG still), not JSON.
   Future<Uint8List> postBytes(String path, Map<String, dynamic> body) async {
     try {
