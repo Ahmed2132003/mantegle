@@ -188,6 +188,86 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserToken'
           description: ''
+  /api/jobs/:
+    get:
+      operationId: jobs_list
+      tags:
+      - jobs
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Job'
+          description: ''
+  /api/jobs/{id}/:
+    get:
+      operationId: jobs_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - jobs
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+          description: ''
+  /api/jobs/{id}/cancel/:
+    post:
+      operationId: jobs_cancel_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - jobs
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+          description: ''
+  /api/jobs/{id}/download/:
+    get:
+      operationId: jobs_download_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - jobs
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+          description: ''
   /api/projects/:
     get:
       operationId: projects_list
@@ -368,6 +448,39 @@ paths:
               schema:
                 $ref: '#/components/schemas/Asset'
           description: ''
+  /api/projects/{project_id}/jobs/:
+    post:
+      operationId: projects_jobs_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - jobs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobSubmit'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/JobSubmit'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/JobSubmit'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+          description: ''
 components:
   schemas:
     Asset:
@@ -464,6 +577,84 @@ components:
       - received
       - size
       - status
+    Job:
+      type: object
+      properties:
+        id:
+          type: string
+          readOnly: true
+        project:
+          type: string
+          readOnly: true
+        kind:
+          type: string
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        progress:
+          type: number
+          format: double
+          readOnly: true
+        message:
+          type: string
+          readOnly: true
+        error:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        download_url:
+          type: string
+          readOnly: true
+          nullable: true
+      required:
+      - created_at
+      - download_url
+      - error
+      - finished_at
+      - id
+      - kind
+      - message
+      - progress
+      - project
+      - started_at
+      - status
+    JobSubmit:
+      type: object
+      properties:
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/KindEnum'
+          default: render
+        cfg: {}
+        timeout_seconds:
+          type: integer
+          minimum: 1
+      required:
+      - cfg
+    KindEnum:
+      enum:
+      - render
+      - transcribe
+      - preview
+      type: string
+      description: |-
+        * `render` - render
+        * `transcribe` - transcribe
+        * `preview` - preview
     Login:
       type: object
       properties:

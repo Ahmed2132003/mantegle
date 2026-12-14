@@ -6,7 +6,9 @@ Everything that differs between machines comes from the environment, so no secre
     DJANGO_DEBUG          1 (default) or 0
     DJANGO_ALLOWED_HOSTS  comma separated, default "127.0.0.1,localhost"
     DJANGO_DB_PATH        sqlite file, default server/db.sqlite3
-    DJANGO_MEDIA_ROOT     where uploaded assets are stored, default server/media
+    DJANGO_MEDIA_ROOT     where uploaded assets and job results are stored, default server/media
+    DJANGO_ENGINE_PYTHON  interpreter that can import the engine, default the one running the server
+    JOB_TIMEOUT_SECONDS   default per-job timeout, default 1800
     MAX_ASSET_BYTES       largest single asset, default 2 GiB
     MAX_CHUNK_BYTES       largest body of one chunk PUT, default 8 MiB
 
@@ -66,6 +68,7 @@ INSTALLED_APPS = [
     "accounts",
     "projects",
     "assets",
+    "jobs",
 ]
 
 MIDDLEWARE = [
@@ -121,6 +124,12 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 MEDIA_ROOT = Path(_env("DJANGO_MEDIA_ROOT", str(BASE_DIR / "media")))
 MAX_ASSET_BYTES = _positive_int("MAX_ASSET_BYTES", 2 * 1024 ** 3)
 MAX_CHUNK_BYTES = _positive_int("MAX_CHUNK_BYTES", 8 * 1024 ** 2)
+
+# P45B: how the worker runs the engine. ENGINE_PYTHON is the interpreter that has the engine's packages (his Windows venv);
+# JOB_RUNNER is the argv prefix, kept configurable so the tests can point it at their own script instead of a real render.
+ENGINE_PYTHON = _env("DJANGO_ENGINE_PYTHON", sys.executable)
+JOB_TIMEOUT_SECONDS = _positive_int("JOB_TIMEOUT_SECONDS", 1800)
+JOB_RUNNER = [ENGINE_PYTHON, str(BASE_DIR / "jobs" / "engine_runner.py")]
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.TokenAuthentication"],
