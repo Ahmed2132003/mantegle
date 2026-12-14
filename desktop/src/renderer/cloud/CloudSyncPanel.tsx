@@ -2,7 +2,7 @@
 //
 // The panel owns no HTTP: it asks the main process through `mantegleCloud` (an allowlisted action), and every answer is a
 // CloudOutcome. The bridge is injected so the panel is tested without Electron.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CloudOutcome, CloudRequest } from '../../shared/ipc';
 
@@ -30,12 +30,20 @@ export function CloudSyncPanel({
   project,
   bridge = defaultBridge,
   style,
+  onProjectId,
 }: {
   project: CloudProject;
   bridge?: CloudBridge;
   style?: CSSProperties;
+  /** Called when the id becomes known, so the project file can remember it instead of the user pasting it again. */
+  onProjectId?: (id: string) => void;
 }): JSX.Element {
   const [projectId, setProjectId] = useState<string | null>(project.projectId);
+
+  // The project can be opened (or re-opened) after this panel mounted: follow the project, not the first render.
+  useEffect(() => {
+    setProjectId(project.projectId);
+  }, [project.projectId]);
   const [outcome, setOutcome] = useState<CloudOutcome | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -45,8 +53,10 @@ export function CloudSyncPanel({
     try {
       const result = await bridge.invoke(request);
       setOutcome(result);
-      if (result.kind === 'imported') setProjectId(result.projectId);
-      if (result.kind === 'pushed') setProjectId(result.projectId);
+      if (result.kind === 'imported' || result.kind === 'pushed') {
+        setProjectId(result.projectId);
+        if (result.projectId) onProjectId?.(result.projectId);
+      }
     } catch (error) {
       setOutcome({ kind: 'failed', status: 0, detail: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -70,6 +80,9 @@ export function CloudSyncPanel({
           value={projectId ?? ''}
           placeholder="project id"
           onChange={(event) => setProjectId(event.target.value.trim() || null)}
+          onBlur={() => {
+            if (projectId) onProjectId?.(projectId);
+          }}
           style={{ flex: 1, minWidth: 0 }}
         />
       </label>
