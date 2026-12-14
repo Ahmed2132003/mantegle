@@ -19,6 +19,7 @@ import { AutoCaptionsWizard, isAutoCaptionsEnabled } from '../ai/AutoCaptionsWiz
 import { TranscriptPanel, isTranscriptEnabled } from '../transcript/TranscriptPanel';
 import { AudioPanel, isAudioPanelEnabled } from '../audio/AudioPanel';
 import { AiToolsPanel, isAiToolsEnabled } from '../ai/AiToolsPanel';
+import { CloudSyncPanel } from '../cloud/CloudSyncPanel';
 import { BrollPanel, isBrollPanelEnabled } from '../broll/BrollPanel';
 
 const MIN_SIDE = 200;
@@ -60,6 +61,7 @@ export function App() {
   const [clock] = useState(createPlaybackClock);
   // A project with a multi-track timeline (P37+) gets the new editor; the P30 item timeline keeps projects that have none.
   const hasTimeline = useProjectStore((s) => timelineOf(selectProject(s)?.job ?? null) !== null);
+  const projectFolder = useProjectStore((s) => s.folder);
 
   const showLivePreview = livePreview || hasTimeline;
 
@@ -141,6 +143,10 @@ export function App() {
           />
         )}
         {autoCaptionsOn && <AutoCaptionsWizard style={{ maxHeight: 240, overflow: 'auto' }} />}
+        <CloudSyncPanel
+          project={{ folder: projectFolder, projectId: null, version: 1 }}
+          style={{ maxHeight: 160, overflow: 'auto' }}
+        />
         {audioOn && <AudioPanel style={{ maxHeight: 260, overflow: 'auto' }} />}
         {aiToolsOn && <AiToolsPanel style={{ maxHeight: 240, overflow: 'auto' }} />}
         {brollOn && (

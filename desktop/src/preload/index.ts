@@ -53,6 +53,10 @@ const menuApi: MantegleMenuApi = {
 };
 contextBridge.exposeInMainWorld('mantegleMenu', menuApi);
 
+// Cloud sync (P51B): one narrow invoke, an allowlisted action enforced in the main process.
+const cloudApi = { invoke: (request: unknown) => ipcRenderer.invoke(IPC_CHANNELS.cloudInvoke, request) };
+contextBridge.exposeInMainWorld('mantegleCloud', cloudApi);
+
 // Render queue (P22): typed method allowlist enforced in the main process; job changes main -> renderer.
 const queueApi: MantegleQueueApi = {
   invoke: (method, params) => ipcRenderer.invoke(IPC_CHANNELS.queueInvoke, method, params),

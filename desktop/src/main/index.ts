@@ -8,6 +8,7 @@ import { IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod } from '../sh
 import type { MenuCommand, ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
 import { parseCleanupItems } from './project/cacheCleanup';
+import { runCloud } from './project/cloudHandlers';
 import { ProjectError } from './project/format';
 import { sidecarMigrator } from './project/migrate';
 import { atomicWriteFile, ProjectService } from './project/service';
@@ -300,6 +301,14 @@ function startSidecar(): void {
   mgr.onEvent((event) => broadcast(IPC_CHANNELS.sidecarEvent, event));
   registerQueueIpc(mgr);
   ipcMain.handle(IPC_CHANNELS.sidecarLogs, () => mgr.getLogs());
+  // Cloud sync (P51B): the token comes from the environment, never from the renderer.
+  ipcMain.handle(IPC_CHANNELS.cloudInvoke, (_e, request: unknown) =>
+    runCloud(request, {
+      baseUrl: process.env.MANTEGLE_CLOUD_URL ?? '',
+      token: process.env.MANTEGLE_CLOUD_TOKEN ?? '',
+      workDir: join(app.getPath('userData'), 'cloud'),
+    }),
+  );
   ipcMain.handle(
     IPC_CHANNELS.rpcInvoke,
     async (_e, method: unknown, params: unknown): Promise<RpcOutcome<unknown>> => {

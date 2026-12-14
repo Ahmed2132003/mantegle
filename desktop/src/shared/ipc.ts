@@ -10,7 +10,20 @@ export const IPC_CHANNELS = {
   menuCommand: 'mantegle:menu:command',
   queueInvoke: 'mantegle:queue:invoke',
   queueEvent: 'mantegle:queue:event',
+  cloudInvoke: 'mantegle:cloud:invoke',
 } as const;
+
+/** Cloud sync (P51B): the renderer asks, the main process packages and talks to the server. */
+export type CloudRequest =
+  | { action: 'push'; folder: string; projectId: string; version: number }
+  | { action: 'open'; projectId: string; into: string }
+  | { action: 'import'; folder: string; version?: number };
+
+export type CloudOutcome =
+  | { kind: 'pushed'; projectId: string; version: number }
+  | { kind: 'imported'; projectId: string; version: number; name: string }
+  | { kind: 'conflict'; projectId: string; version: number; copyId: string; detail: string }
+  | { kind: 'failed'; status: number; detail: string };
 
 /** protocol_version this client speaks (docs/RPC.md). */
 export const PROTOCOL_VERSION = 1;
