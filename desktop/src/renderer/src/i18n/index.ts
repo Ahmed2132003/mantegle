@@ -4,7 +4,7 @@ import { initReactI18next } from 'react-i18next';
 export type AppLanguage = 'en' | 'ar';
 export const LANGUAGE_STORAGE_KEY = 'mantegle.language';
 
-const en = {
+export const en = {
   menu: { file: 'File', edit: 'Edit', view: 'View', help: 'Help' },
   panel: {
     media: 'Media & Templates',
@@ -152,6 +152,28 @@ const en = {
       empty: 'No points yet - click the curve to add one.',
       localHint: 'Time here is local to the item: 0 is the item start.',
     },
+  },
+  preview: {
+    play: 'Play',
+    pause: 'Pause',
+    seek: 'Seek',
+    prevFrame: 'Previous frame',
+    nextFrame: 'Next frame',
+    loopIn: 'Loop in',
+    loopOut: 'Loop out',
+    loopClear: 'Clear loop',
+    accurate: 'Accurate frame',
+    proxy: 'Preparing proxy video…',
+    timelinePreparing: 'Preparing timeline playback…',
+    timelineProxy: 'Playing the rendered timeline preview',
+    rendering: 'Rendering frame…',
+    still: 'Engine frame',
+    stillNote: 'Engine frame',
+    stillError: 'The engine frame is invalid',
+    videoError: 'The proxy video cannot be played',
+    unsupported: 'Some animations show only when paused',
+    missing: 'Some layers could not be drawn',
+    cancelPreparation: 'Cancel preparation',
   },
   splitter: {
     media: 'Resize media panel',
@@ -406,7 +428,7 @@ const en = {
   },
 };
 
-const ar = {
+export const ar = {
   menu: { file: 'ملف', edit: 'تحرير', view: 'عرض', help: 'مساعدة' },
   panel: {
     media: 'الوسائط والقوالب',
@@ -554,6 +576,28 @@ const ar = {
       empty: 'لا نقاط بعد — اضغط على المنحنى لإضافة نقطة.',
       localHint: 'الوقت هنا محلي داخل العنصر: صفر = بداية العنصر.',
     },
+  },
+  preview: {
+    play: 'تشغيل',
+    pause: 'إيقاف مؤقت',
+    seek: 'تنقّل',
+    prevFrame: 'الإطار السابق',
+    nextFrame: 'الإطار التالي',
+    loopIn: 'بداية التكرار',
+    loopOut: 'نهاية التكرار',
+    loopClear: 'إلغاء التكرار',
+    accurate: 'إطار دقيق',
+    proxy: 'جارٍ تجهيز فيديو المعاينة…',
+    timelinePreparing: 'جارٍ تجهيز تشغيل الخط الزمني…',
+    timelineProxy: 'تشغيل معاينة الخط الزمني المرسومة',
+    rendering: 'جارٍ رسم الإطار…',
+    still: 'إطار المحرك',
+    stillNote: 'إطار المحرك',
+    stillError: 'إطار المحرك غير صالح',
+    videoError: 'لا يمكن تشغيل فيديو المعاينة',
+    unsupported: 'بعض الحركات تظهر فقط عند الإيقاف المؤقت',
+    missing: 'تعذّر رسم بعض الطبقات',
+    cancelPreparation: 'إلغاء التجهيز',
   },
   splitter: {
     media: 'تغيير حجم لوحة الوسائط',

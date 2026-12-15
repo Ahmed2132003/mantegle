@@ -7,6 +7,7 @@ import { LUT_EXTENSIONS } from '../shared/projectLuts';
 import { IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod } from '../shared/ipc';
 import type { MenuCommand, ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
+import { installMediaProtocol, registerMediaScheme } from './mediaProtocol';
 import { parseCleanupItems } from './project/cacheCleanup';
 import { ProjectError } from './project/format';
 import { sidecarMigrator } from './project/migrate';
@@ -18,6 +19,10 @@ import { resolveSidecarLaunch } from './sidecarLaunch';
 
 let sidecar: SidecarManager | null = null;
 let quitting = false;
+
+// Must happen before the app is ready: the renderer asks for mantlegle-media: URLs whenever it is
+// served over http (the Vite dev server), where a file: subresource is refused.
+registerMediaScheme();
 
 // Dev vs packaged resolution lives in ./sidecarLaunch.
 function sidecarLaunch(): { pythonPath: string; args: string[]; cwd: string } {
@@ -357,6 +362,7 @@ function start(): void {
 }
 
 app.whenReady().then(() => {
+  installMediaProtocol();
   installAppMenu({ send: sendMenuCommand });
   registerProjectIpc();
   startSidecar();

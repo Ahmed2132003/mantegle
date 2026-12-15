@@ -18,8 +18,8 @@ import {
   createPerfGuard,
   createStillRequester,
   keyAction,
+  mediaUrl,
   resolveVideoSource,
-  toFileUrl,
   toVideoBox,
 } from './previewSupport';
 import type { KeyAction, PreviewRpc, StillState } from './previewSupport';
@@ -56,7 +56,7 @@ const loadImage = (path: string): Promise<CanvasImageSource> =>
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(path));
-    img.src = toFileUrl(path);
+    img.src = mediaUrl(path);
   });
 
 const layer: CSSProperties = {
@@ -225,7 +225,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
       const info = await rpc.invoke('probe', { path, ...cacheParam(cacheDir) });
       if (!alive) return;
       const fps = info.ok && info.result.fps > 0 ? info.result.fps : 30;
-      setProxy({ url: toFileUrl(path), fps });
+      setProxy({ url: mediaUrl(path), fps });
       setPreparing(false);
     };
     load().catch((e: Error) => {
@@ -259,7 +259,7 @@ export function PreviewPanel(props: PreviewPanelProps = {}) {
       if (!res.ok) throw new Error(res.error.message);
       if (!res.result.path || !res.result.fps) throw new Error('the engine returned no timeline playback file');
       autoPlay.current = true;
-      setProxy({ url: toFileUrl(res.result.path), fps: res.result.fps });
+      setProxy({ url: mediaUrl(res.result.path), fps: res.result.fps });
     }).catch((err: Error) => {
       if (!active) return;
       void rpc.invoke('cancel', { jobId: `preview-${id}` }).catch(() => {});

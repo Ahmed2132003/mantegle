@@ -6,7 +6,7 @@ import type { ChangeEvent, CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { projectStore, selectProject, useProjectStore } from '../store';
 import type { ProjectState } from '../store/projectStore';
-import { toFileUrl } from '../preview/previewSupport';
+import { mediaUrl } from '../preview/previewSupport';
 import {
   applyKeywords,
   isRtlText,
@@ -90,7 +90,7 @@ export function captionStyleFields(m: ManifestLike | null | undefined): StyleFie
 }
 
 const readViaFetch = async (path: string): Promise<string> => {
-  const res = await fetch(toFileUrl(path));
+  const res = await fetch(mediaUrl(path));
   return decodeSrtBytes(await res.arrayBuffer());
 };
 

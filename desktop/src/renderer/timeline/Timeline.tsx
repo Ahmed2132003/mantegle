@@ -10,7 +10,7 @@ import { Waveform } from '../media/Waveform';
 import type { PreviewProject } from '../preview/PreviewPanel';
 import { createPlaybackClock } from '../preview/playbackClock';
 import type { PlaybackClock } from '../preview/playbackClock';
-import { cacheParam, resolveVideoSource, toFileUrl } from '../preview/previewSupport';
+import { cacheParam, mediaUrl, resolveVideoSource } from '../preview/previewSupport';
 import type { PreviewRpc } from '../preview/previewSupport';
 import { mediaStore, projectStore, selectProject, useProjectStore } from '../store';
 import { commitTiming } from './timelineCommands';
@@ -337,7 +337,7 @@ export function Timeline(props: TimelineProps = {}) {
                   {base.thumbnails.map((path) => (
                     <img
                       key={path}
-                      src={toFileUrl(path)}
+                      src={mediaUrl(path)}
                       alt=""
                       draggable={false}
                       onError={(e) => (e.currentTarget.style.visibility = 'hidden')}

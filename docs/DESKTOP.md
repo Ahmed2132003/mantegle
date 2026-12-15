@@ -66,5 +66,10 @@ Off by default. Enable it in DevTools with `localStorage.setItem('mantegle.liveP
 reload. `src/renderer/preview/PreviewPanel.tsx` plays the proxy video and draws the compositor over it.
 Shortcuts: Space/K play or pause, Left/Right one frame, Shift+Left/Right one second, Home/End,
 I/O loop in/out, L clear loop, F accurate frame (`render_still`).
-Media is loaded through `file:` URLs, so use the built app (`npm run build`, `npx electron .`);
-the Vite dev server origin cannot load them.
+Media is loaded through `file:` URLs when the page itself is on `file:` (the built app). The Vite
+dev server serves the page over http, where Chromium refuses `file:` subresources, so media goes
+through the `mantlegle-media:` protocol there: `src/main/mediaProtocol.ts` registers the scheme and
+serves one file per request with Range support, `src/shared/mediaUrl.ts` builds the URL and
+`mediaUrl()` in `previewSupport.ts` picks it by page origin, and the CSP in `index.html` allows the
+scheme for images, media and fetch. `npm run dev` therefore loads the preview, the media-bin
+thumbnails and the captions `.srt` files.

@@ -82,10 +82,13 @@ function ready(): HTMLVideoElement {
   return video;
 }
 
+// jsdom serves the page over http, so local media goes through the mantlegle-media: protocol.
 const loaded = () =>
   waitFor(() => {
     expect(drew('/c/bg.png')).toBe(true);
-    expect(screen.getByTestId('preview-video').getAttribute('src')).toBe('file:///c/p.mp4');
+    expect(screen.getByTestId('preview-video').getAttribute('src')).toBe(
+      'mantlegle-media://media/c/p.mp4',
+    );
   });
 
 beforeEach(() => {
@@ -155,7 +158,7 @@ describe('PreviewPanel', () => {
     await loaded();
     fireEvent.click(screen.getByTestId('preview-accurate'));
     const img = await screen.findByTestId('preview-still');
-    expect(img.getAttribute('src')).toContain('file:///c/s.png?v=');
+    expect(img.getAttribute('src')).toContain('mantlegle-media://media/c/s.png?v=');
     expect(invoke).toHaveBeenCalledWith(
       'render_still',
       expect.objectContaining({ t: 0, cache_dir: '/c', job: { video: '/m/a.mp4' } }),
@@ -229,7 +232,11 @@ it('plays the rendered timeline instead of a source proxy', async () => {
   const view = mount(timeline(), clock, input);
   await waitFor(() => expect((screen.getByTestId('preview-toggle') as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByTestId('preview-toggle'));
-  await waitFor(() => expect(screen.getByTestId('preview-video').getAttribute('src')).toBe('file:///c/full-timeline.mp4'));
+  await waitFor(() =>
+    expect(screen.getByTestId('preview-video').getAttribute('src')).toBe(
+      'mantlegle-media://media/c/full-timeline.mp4',
+    ),
+  );
   expect(view.invoke.mock.calls.map(([method]) => method)).not.toContain('make_proxy');
   const video = ready();
   const play = vi.spyOn(video, 'play').mockResolvedValue();

@@ -1,6 +1,7 @@
 // Non-visual helpers of the preview panel: feature flag, paths, shortcuts, performance guard,
 // and the accurate-frame (render_still) requester.
 import type { MantegleApi, MediaEntry } from '../../shared/ipc';
+import { fileUrl, mediaUrlFor } from '../../shared/mediaUrl';
 import type { VideoBox } from './compositor';
 
 export type PreviewRpc = MantegleApi['rpc'];
@@ -16,14 +17,15 @@ export function isLivePreviewEnabled(): boolean {
   }
 }
 
-export function toFileUrl(path: string): string {
-  const encoded = path
-    .replace(/\\/g, '/')
-    .split('/')
-    .map((p, i) => (i === 0 && /^[A-Za-z]:$/.test(p) ? p : encodeURIComponent(p)))
-    .join('/');
-  if (encoded.startsWith('//')) return `file:${encoded}`;
-  return encoded.startsWith('/') ? `file://${encoded}` : `file:///${encoded}`;
+export const toFileUrl = (path: string): string => fileUrl(path);
+
+/**
+ * The URL for a local media path on this page. A page served over http (the Vite dev server)
+ * cannot load file:, so it gets a mantlegle-media: URL served by the main process.
+ */
+export function mediaUrl(path: string): string {
+  const protocol = typeof window === 'undefined' ? 'file:' : window.location.protocol;
+  return mediaUrlFor(path, protocol);
 }
 
 /** job.video may be a media id, an absolute path or a path relative to the project folder. */
@@ -170,7 +172,7 @@ export function createStillRequester(deps: {
         if (mine !== seq) return;
         if (!out.ok) throw new Error(out.error.message);
         if (typeof out.result?.path !== 'string') throw new Error('render_still returned no path');
-        const url = `${toFileUrl(out.result.path)}?v=${session}-${mine}`;
+        const url = `${mediaUrl(out.result.path)}?v=${session}-${mine}`;
         set({ status: 'ready', t, url });
       } catch (e) {
         if (mine === seq) set({ status: 'error', t, message: (e as Error).message });

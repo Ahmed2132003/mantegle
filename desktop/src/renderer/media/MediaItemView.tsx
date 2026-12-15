@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { AssetKind, MediaItem, MediaView } from '../store/mediaStore';
+import { mediaUrl } from '../preview/previewSupport';
 import { buildMediaDragPayload, writeMediaDragPayload } from './dragPayload';
 import { useMediaText } from './useMediaText';
 import { Waveform } from './Waveform';
@@ -16,11 +17,6 @@ export interface MediaItemViewProps {
 }
 
 const KINDS: AssetKind[] = ['thumbnails', 'waveform', 'proxy'];
-
-export function toFileUrl(p: string): string {
-  const posix = p.replace(/\\/g, '/');
-  return encodeURI(`file://${posix.startsWith('/') ? '' : '/'}${posix}`).replace(/#/g, '%23');
-}
 
 export function formatDuration(sec: number): string {
   const s = Math.max(0, Math.round(sec));
@@ -48,7 +44,7 @@ function Thumb({ item }: { item: MediaItem }) {
         data-testid={`media-thumb-${item.id}`}
         style={{
           ...box,
-          backgroundImage: `url("${toFileUrl(strip.path)}")`,
+          backgroundImage: `url("${mediaUrl(strip.path)}")`,
           backgroundSize: `${strip.n * 100}% 100%`,
           backgroundPosition: '0 0',
         }}
