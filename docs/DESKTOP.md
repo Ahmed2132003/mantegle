@@ -68,7 +68,7 @@ Shortcuts: Space/K play or pause, Left/Right one frame, Shift+Left/Right one sec
 I/O loop in/out, L clear loop, F accurate frame (`render_still`).
 Media is loaded through `file:` URLs when the page itself is on `file:` (the built app). The Vite
 dev server serves the page over http, where Chromium refuses `file:` subresources, so media goes
-through the `mantlegle-media:` protocol there: `src/main/mediaProtocol.ts` registers the scheme and
+through the `mantegle-media:` protocol there: `src/main/mediaProtocol.ts` registers the scheme and
 serves one file per request with Range support, `src/shared/mediaUrl.ts` builds the URL and
 `mediaUrl()` in `previewSupport.ts` picks it by page origin, and the CSP in `index.html` allows the
 scheme for images, media and fetch. `npm run dev` therefore loads the preview, the media-bin

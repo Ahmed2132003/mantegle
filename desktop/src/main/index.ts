@@ -20,7 +20,7 @@ import { resolveSidecarLaunch } from './sidecarLaunch';
 let sidecar: SidecarManager | null = null;
 let quitting = false;
 
-// Must happen before the app is ready: the renderer asks for mantlegle-media: URLs whenever it is
+// Must happen before the app is ready: the renderer asks for mantegle-media: URLs whenever it is
 // served over http (the Vite dev server), where a file: subresource is refused.
 registerMediaScheme();
 

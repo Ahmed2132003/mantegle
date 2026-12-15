@@ -2,9 +2,9 @@
 //
 // A page loaded from file: can load file: media directly. A page served over http (the Vite dev
 // server, `npm run dev`) cannot: Chromium refuses a file: subresource on an http origin, whatever
-// the page's CSP says. So the main process registers the mantlegle-media: protocol and serves the
+// the page's CSP says. So the main process registers the mantegle-media: protocol and serves the
 // file itself, and the renderer asks for that URL whenever it was not loaded from file:.
-export const MEDIA_SCHEME = 'mantlegle-media';
+export const MEDIA_SCHEME = 'mantegle-media';
 export const MEDIA_HOST = 'media';
 
 const DRIVE = /^[A-Za-z]:$/;
@@ -22,7 +22,7 @@ export function fileUrl(path: string): string {
 }
 
 /**
- * mantlegle-media://media/<path> for an absolute local path, or null when the path is not one
+ * mantegle-media://media/<path> for an absolute local path, or null when the path is not one
  * (relative, empty, or a UNC share, which stays on file:).
  */
 export function encodeMediaUrl(path: string): string | null {
@@ -39,7 +39,7 @@ export function encodeMediaUrl(path: string): string | null {
   return `${MEDIA_SCHEME}://${MEDIA_HOST}/${encoded}`;
 }
 
-/** The absolute path behind a mantlegle-media: URL, or null for anything else. */
+/** The absolute path behind a mantegle-media: URL, or null for anything else. */
 export function decodeMediaUrl(url: string): string | null {
   let parsed: URL;
   try {

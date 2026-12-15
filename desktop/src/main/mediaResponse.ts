@@ -1,4 +1,4 @@
-// Answers mantlegle-media: requests with the bytes of one local file.
+// Answers mantegle-media: requests with the bytes of one local file.
 // Kept free of electron imports so the range handling can be tested in plain vitest.
 import { Readable } from 'node:stream';
 import { extname } from 'node:path';
@@ -77,7 +77,7 @@ const CORS = {
 const streamBody = (stream: Readable): ReadableStream =>
   Readable.toWeb(stream) as unknown as ReadableStream;
 
-/** Serve one mantlegle-media: URL. Range requests are answered with 206 so video can seek. */
+/** Serve one mantegle-media: URL. Range requests are answered with 206 so video can seek. */
 export async function serveMedia(
   url: string,
   rangeHeader: string | null,

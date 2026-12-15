@@ -82,12 +82,12 @@ function ready(): HTMLVideoElement {
   return video;
 }
 
-// jsdom serves the page over http, so local media goes through the mantlegle-media: protocol.
+// jsdom serves the page over http, so local media goes through the mantegle-media: protocol.
 const loaded = () =>
   waitFor(() => {
     expect(drew('/c/bg.png')).toBe(true);
     expect(screen.getByTestId('preview-video').getAttribute('src')).toBe(
-      'mantlegle-media://media/c/p.mp4',
+      'mantegle-media://media/c/p.mp4',
     );
   });
 
@@ -158,7 +158,7 @@ describe('PreviewPanel', () => {
     await loaded();
     fireEvent.click(screen.getByTestId('preview-accurate'));
     const img = await screen.findByTestId('preview-still');
-    expect(img.getAttribute('src')).toContain('mantlegle-media://media/c/s.png?v=');
+    expect(img.getAttribute('src')).toContain('mantegle-media://media/c/s.png?v=');
     expect(invoke).toHaveBeenCalledWith(
       'render_still',
       expect.objectContaining({ t: 0, cache_dir: '/c', job: { video: '/m/a.mp4' } }),
@@ -234,7 +234,7 @@ it('plays the rendered timeline instead of a source proxy', async () => {
   fireEvent.click(screen.getByTestId('preview-toggle'));
   await waitFor(() =>
     expect(screen.getByTestId('preview-video').getAttribute('src')).toBe(
-      'mantlegle-media://media/c/full-timeline.mp4',
+      'mantegle-media://media/c/full-timeline.mp4',
     ),
   );
   expect(view.invoke.mock.calls.map(([method]) => method)).not.toContain('make_proxy');

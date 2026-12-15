@@ -21,7 +21,7 @@ export const toFileUrl = (path: string): string => fileUrl(path);
 
 /**
  * The URL for a local media path on this page. A page served over http (the Vite dev server)
- * cannot load file:, so it gets a mantlegle-media: URL served by the main process.
+ * cannot load file:, so it gets a mantegle-media: URL served by the main process.
  */
 export function mediaUrl(path: string): string {
   const protocol = typeof window === 'undefined' ? 'file:' : window.location.protocol;
