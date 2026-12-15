@@ -192,6 +192,8 @@ LOGGING = {
 }
 
 SPECTACULAR_SETTINGS = {
+    # Pinned so operationIds do not depend on drf-spectacular guessing the prefix from the route list.
+    "SCHEMA_PATH_PREFIX": "/api/",
     "TITLE": "Mantegle render server",
     "DESCRIPTION": "Accounts, projects and assets (P45A). Jobs and the render worker arrive in P45B.",
     "VERSION": "0.1.0",
