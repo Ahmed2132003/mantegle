@@ -970,6 +970,22 @@ def run_selftest():
             return fn(*a, **k)
 
     tmp = Path(tempfile.mkdtemp(prefix="montage_selftest_"))
+    # A machine without a recommended Arabic font fails one golden check by design: the T2 stress check measures text
+    # boxes, and a fallback font's metrics push an Arabic headline into the accent bar. Say it at the top, loudly, instead
+    # of leaving the reader to spot a substituted font name in the first line of output.
+    try:
+        from mt import fonts as _fonts
+        _rec_ar = ("Cairo-Bold.ttf", "Tajawal-Bold.ttf", "IBMPlexSansArabic-Bold.ttf")
+        if not any(_fonts._t2_lookup(n) for n in _rec_ar):
+            print("=" * 78)
+            print("NO RECOMMENDED ARABIC FONT ON THIS MACHINE")
+            print("None of %s is installed, so Arabic text falls back" % ", ".join(_rec_ar))
+            print("to another font. The golden check '10 T2 stress (long/empty/Arabic/accent)' is EXPECTED TO FAIL here")
+            print("for that reason alone: it measures text boxes, and the fallback font is wider.")
+            print("Put the font in the fonts/ folder next to montage.py to get a clean run.")
+            print("=" * 78)
+    except Exception:
+        pass
     saved_D = dict(D)
     feed = _st_feed
     saved_input, saved_tdir = builtins.input, _mt_ask.TEMPLATES_DIR
