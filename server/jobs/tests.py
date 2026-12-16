@@ -77,6 +77,48 @@ class JobApiTests(TestCase):
         return self.client.post("/api/projects/%s/jobs/" % self.project.pk, body, format="json")
 
     # ---- submit ----------------------------------------------------------------------------------------------------
+    def test_the_same_client_key_does_not_make_a_second_job(self):
+        with mock.patch.object(engine, "validate_cfg", return_value=[]):
+            first = self.submit(client_key="phone-abc")
+            second = self.submit(client_key="phone-abc")
+        self.assertEqual(202, first.status_code, first.data)
+        self.assertEqual(202, second.status_code, second.data)
+        self.assertEqual(first.data["id"], second.data["id"])
+        self.assertEqual(1, Job.objects.count())
+
+    def test_different_client_keys_are_different_jobs(self):
+        with mock.patch.object(engine, "validate_cfg", return_value=[]):
+            first = self.submit(client_key="phone-abc")
+            second = self.submit(client_key="phone-def")
+        self.assertNotEqual(first.data["id"], second.data["id"])
+        self.assertEqual(2, Job.objects.count())
+
+    def test_a_resubmit_of_a_finished_job_answers_with_that_job(self):
+        with mock.patch.object(engine, "validate_cfg", return_value=[]):
+            first = self.submit(client_key="phone-abc")
+        Job.objects.filter(pk=first.data["id"]).update(status=Job.Status.DONE)
+        with mock.patch.object(engine, "validate_cfg", return_value=[]):
+            again = self.submit(client_key="phone-abc")
+        self.assertEqual(Job.Status.DONE, again.data["status"])
+        self.assertEqual(1, Job.objects.count())
+
+    def test_a_cfg_without_an_output_is_validated_with_one_and_stored_without(self):
+        with mock.patch.object(engine, "validate_cfg", return_value=[]) as validate:
+            r = self.submit(cfg={"template": 1, "canvas": [1080, 1920], "video": "clip.mp4"})
+        self.assertEqual(202, r.status_code, r.data)
+        self.assertIn("output", validate.call_args[0][0])
+        self.assertNotIn("output", Job.objects.first().cfg)
+
+    def test_the_job_detail_carries_the_cfg_but_the_list_does_not(self):
+        with mock.patch.object(engine, "validate_cfg", return_value=[]):
+            created = self.submit()
+        detail = self.client.get("/api/jobs/%s/" % created.data["id"])
+        self.assertEqual(200, detail.status_code)
+        self.assertEqual(GOOD_CFG, detail.data["cfg"])
+        listing = self.client.get("/api/jobs/")
+        self.assertEqual(200, listing.status_code)
+        self.assertNotIn("cfg", listing.data[0])
+
     def test_a_valid_job_is_queued(self):
         with mock.patch.object(engine, "validate_cfg", return_value=[]):
             r = self.submit()

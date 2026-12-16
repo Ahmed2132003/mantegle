@@ -34,6 +34,8 @@ class Job(models.Model):
     message = models.CharField(max_length=255, blank=True, default="")
     error = models.TextField(blank=True, default="")
     result_name = models.CharField(max_length=255, blank=True, default="")
+    # P50A: the phone's own id for a submit, so a queue that survives being killed can retry without making a second job.
+    client_key = models.CharField(max_length=64, blank=True, default="")
     cancel_requested = models.BooleanField(default=False)
     timeout_seconds = models.PositiveIntegerField(default=1800)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -45,6 +47,10 @@ class Job(models.Model):
         indexes = [
             models.Index(fields=["status", "created_at"], name="job_status_created_idx"),
             models.Index(fields=["owner", "-created_at"], name="job_owner_created_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "client_key"], condition=~models.Q(client_key=""),
+                                    name="job_owner_client_key_unique"),
         ]
 
     def __str__(self):

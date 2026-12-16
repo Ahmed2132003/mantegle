@@ -33,6 +33,8 @@ class JobSubmitSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=Job.Kind.choices, default=Job.Kind.RENDER)
     cfg = serializers.JSONField()
     timeout_seconds = serializers.IntegerField(min_value=1, required=False)
+    # P50A: an id the client makes up, so a retried submit is the same job rather than a second one.
+    client_key = serializers.CharField(max_length=64, required=False, allow_blank=True)
 
 
 class JobSerializer(serializers.Serializer):
@@ -49,8 +51,9 @@ class JobSerializer(serializers.Serializer):
     download_url = serializers.CharField(read_only=True, allow_null=True)
 
 
-def job_dict(job):
-    return {
+def job_dict(job, with_cfg=False):
+    """One job as the API shows it. `with_cfg` is for the single-job view only: a list of 2 MB cfgs is not a list."""
+    payload = {
         "id": str(job.id),
         "project": str(job.project_id),
         "kind": job.kind,
@@ -63,6 +66,9 @@ def job_dict(job):
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
         "download_url": "/api/jobs/%s/download/" % job.id if job.status == Job.Status.DONE else None,
     }
+    if with_cfg:
+        payload["cfg"] = job.cfg
+    return payload
 
 
 def _owned(request, pk):
@@ -77,6 +83,12 @@ class JobSubmitView(APIView):
             return Response({"detail": "no such project"}, status=status.HTTP_404_NOT_FOUND)
         submitted = JobSubmitSerializer(data=request.data)
         submitted.is_valid(raise_exception=True)
+        client_key = (submitted.validated_data.get("client_key") or "").strip()
+        if client_key:
+            existing = Job.objects.filter(owner=request.user, client_key=client_key).first()
+            if existing is not None:
+                # The same submit again: answer with the job that already exists, whatever state it is in now.
+                return Response(job_dict(existing), status=status.HTTP_202_ACCEPTED)
         cfg = submitted.validated_data["cfg"]
         if not isinstance(cfg, dict):
             return Response({"cfg": ["the job must be a JSON object"]}, status=status.HTTP_400_BAD_REQUEST)
@@ -90,7 +102,9 @@ class JobSubmitView(APIView):
             code, payload = refused
             return Response(payload, status=code)
         try:
-            issues = engine.validate_cfg(cfg)
+            # The runner writes the real output path into the job before it renders, so the engine's "output is missing"
+            # is never a reason to refuse a submit: validate with the key present, store the cfg as the user sent it.
+            issues = engine.validate_cfg({**cfg, "output": cfg.get("output") or "result.mp4"})
         except engine.EngineUnavailable as exc:
             return Response(
                 {"detail": "the engine is not available on this server", "reason": str(exc)},
@@ -108,6 +122,7 @@ class JobSubmitView(APIView):
             project=project,
             kind=submitted.validated_data["kind"],
             cfg=cfg,
+            client_key=client_key,
             timeout_seconds=min(
                 submitted.validated_data.get("timeout_seconds", settings.JOB_TIMEOUT_SECONDS),
                 settings.JOB_MAX_TIMEOUT_SECONDS,
@@ -127,12 +142,13 @@ class JobListView(APIView):
 
 
 class JobDetailView(APIView):
-    @extend_schema(responses=JobSerializer, tags=["jobs"])
+    @extend_schema(responses={(200, "application/json"): OpenApiTypes.OBJECT}, tags=["jobs"])
     def get(self, request, pk):
         job = _owned(request, pk)
         if job is None:
             return Response({"detail": "no such job"}, status=status.HTTP_404_NOT_FOUND)
-        return Response(job_dict(job))
+        # The cfg comes with the single job, so a retry from the history list can resubmit exactly what was asked for.
+        return Response(job_dict(job, with_cfg=True))
 
 
 class JobCancelView(APIView):
