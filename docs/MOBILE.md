@@ -1,0 +1,83 @@
+# The mobile app (P47)
+
+`mobile/` is a Flutter app: sign in, see your projects, create one. Uploading and editing come in later parts; nothing here
+talks to the engine directly, it all goes through the render server's API.
+
+## Running it
+
+The server has to be running (`cd server && python manage.py runserver 0.0.0.0:8000`), and the app needs to know where it is:
+
+```bash
+cd mobile
+flutter pub get
+# Android emulator: 10.0.2.2 is the host machine as the emulator sees it
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
+# A real phone on the same Wi-Fi: the machine's LAN address, and the server must listen on 0.0.0.0
+flutter run --dart-define=API_BASE_URL=http://192.168.1.20:8000
+```
+
+`API_BASE_URL` is read in `lib/core/api.dart` (`AppEnv`), so there is no host name baked into the code and no rebuild to point
+the app somewhere else. The default is the emulator address.
+
+Checks that must pass:
+
+```bash
+flutter analyze     # no issues
+flutter test        # widget tests, no server needed
+```
+
+## Folder structure
+
+```
+lib/
+  main.dart                     the app widget, the router, and runApp
+  core/
+    api.dart                    AppEnv, ApiException, ApiClient (dio), TokenStore
+    strings.dart                Arabic and English strings + the localizations delegate
+    theme.dart                  the dark theme
+  features/
+    auth/
+      auth_controller.dart      the token lives here: login, register, sign out, expiry
+      login_screen.dart         one form, two modes (sign in / sign up)
+    projects/
+      projects_screen.dart      the list, the empty state, the error state, "new project"
+test/
+  app_test.dart                 auth, project list, and both cold-start routes, against a fake client
+```
+
+The rule the structure follows: a screen never builds a URL, reads a token, or parses a response. It watches a provider and
+calls a method on `ApiClient`; everything about the wire lives in `core/`.
+
+## How the pieces fit
+
+- **State**: Riverpod. `authControllerProvider` owns the token, `projectsProvider` is a `FutureProvider` that reloads on
+  `ref.invalidate`. No `setState` for anything that outlives one screen.
+- **Routing**: `go_router` with a `redirect` that reads the auth state, and a `refreshListenable` bridged from the provider, so
+  a sign-out or an expired token moves the user to `/login` without any screen pushing a route.
+- **The token**: kept in `shared_preferences` (`PrefsTokenStore`) and put on the client at cold start. A 401 from any call
+  signs the user out with the server's message rather than showing a retry button that cannot work.
+- **Errors**: `apiErrorFrom` turns a Dio failure into one readable sentence, including DRF's field errors
+  (`{"size": ["a positive integer byte count is required"]}` becomes "… (size)").
+- **Arabic and RTL**: the app opens in Arabic (`locale: Locale('ar')`), `supportedLocales` are ar and en, and the widget tree
+  flips to RTL by itself. Strings live in `AppStrings` as two maps; that is deliberate for a handful of screens, and the point
+  to move to `gen_l10n` is when the list outgrows a page.
+
+## The typed client
+
+`ApiClient` has one method per endpoint the app uses, taken from the server's OpenAPI document (`/api/schema/`):
+
+| method | endpoint |
+|---|---|
+| `register(username, password, email)` | `POST /api/auth/register/` |
+| `login(username, password)` | `POST /api/auth/login/` |
+| `me()` | `GET /api/auth/me/` |
+| `projects()` | `GET /api/projects/` |
+| `createProject(name)` | `POST /api/projects/` |
+
+Models (`Account`, `Project`) parse the fields the app uses and nothing else. Upload, jobs and assets are P48 and later; when
+they land they add methods here, not a second client.
+
+## What this part does not do
+
+No upload, no editing, no offline cache, no push notifications. The project list is a plain read with pull-to-refresh, and
+"new project" sends only a name (the job dict is the server's default until the editing parts arrive).
