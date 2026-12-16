@@ -147,11 +147,24 @@ body {
 
 .panel__body {
   display: grid;
-  flex: 1;
+  /* The hint keeps its own height so the panel's content can take the rest. */
+  flex: 0 0 auto;
   place-items: center;
   padding: var(--space-4);
   color: var(--color-text-muted);
   text-align: center;
+}
+
+/* A panel holding only its hint still fills the panel, as it always has. */
+.panel__body:last-child {
+  flex: 1;
+}
+
+/* A panel's content scrolls inside the panel; the title and hint stay put. */
+.panel__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 .splitter {

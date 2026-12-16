@@ -29,7 +29,7 @@ function Panel({ testId, title, hint, className, style, children }: PanelProps) 
     <section className={`panel ${className}`} data-testid={testId} aria-label={title} style={style}>
       <div className="panel__title">{title}</div>
       <div className="panel__body">{hint}</div>
-      {children}
+      {children ? <div className="panel__content">{children}</div> : null}
     </section>
   );
 }
