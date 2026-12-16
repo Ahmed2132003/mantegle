@@ -21,6 +21,7 @@ from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import catalog
 import quota
 from projects.models import Project
 
@@ -96,6 +97,10 @@ class JobSubmitView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         errors = [issue for issue in issues if issue.get("severity", "error") == "error"]
+        template_id = cfg.get("template")
+        if isinstance(template_id, int) and not isinstance(template_id, bool):
+            errors = errors + [issue for issue in catalog.check_cfg(template_id, cfg)
+                               if issue.get("severity", "error") == "error"]
         if errors:
             return Response({"cfg": errors}, status=status.HTTP_400_BAD_REQUEST)
         job = Job.objects.create(

@@ -8,6 +8,7 @@ engine inside the web process can block on its interactive dependency prompt.
 """
 import json
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
@@ -19,6 +20,7 @@ from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import manifest_cfg
 from jobs import engine
 LIST_CODE = (
     "import json, sys\n"
@@ -75,6 +77,32 @@ class AssetSerializer(serializers.Serializer):
     download_url = serializers.CharField(read_only=True)
 
 
+class CheckSerializer(serializers.Serializer):
+    cfg = serializers.JSONField()
+
+
+@lru_cache(maxsize=32)
+def manifest_for(template_id):
+    """A template's manifest, asked for once per process: the file only changes when the server is redeployed.
+    Raises LookupError when the template has no manifest, engine.EngineUnavailable when the engine cannot answer."""
+    try:
+        return _engine_json(MANIFEST_CODE, template_id)
+    except engine.EngineUnavailable as exc:
+        reason = str(exc)
+        if "MANIFEST_UNKNOWN_TEMPLATE" in reason or "unknown template" in reason.lower():
+            raise LookupError(reason) from exc
+        raise
+
+
+def check_cfg(template_id, cfg):
+    """The manifest's own issues for cfg, or [] when the manifest cannot be read (the engine's schema check still runs)."""
+    try:
+        manifest = manifest_for(template_id)
+    except (LookupError, engine.EngineUnavailable):
+        return []
+    return manifest_cfg.issues(manifest, cfg)
+
+
 class TemplateListView(APIView):
     @extend_schema(responses=TemplateSerializer(many=True), tags=["templates"])
     def get(self, request):
@@ -104,7 +132,37 @@ class TemplateManifestView(APIView):
         return JsonResponse(manifest)
 
 
+class TemplateCheckView(APIView):
+    """Check a draft cfg before anything is uploaded or queued: the manifest's field checks plus the engine's schema."""
+
+    @extend_schema(request=CheckSerializer, responses={(200, "application/json"): OpenApiTypes.OBJECT},
+                   tags=["templates"])
+    def post(self, request, template_id):
+        submitted = CheckSerializer(data=request.data)
+        submitted.is_valid(raise_exception=True)
+        cfg = submitted.validated_data["cfg"]
+        if not isinstance(cfg, dict):
+            return Response({"cfg": ["the job must be a JSON object"]}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            manifest = manifest_for(template_id)
+        except LookupError:
+            return Response({"detail": "no manifest for that template"}, status=status.HTTP_404_NOT_FOUND)
+        except engine.EngineUnavailable as exc:
+            return Response({"detail": "the engine is not available on this server", "reason": str(exc)},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        issues = manifest_cfg.issues(manifest, cfg)
+        engine_checked, engine_note = True, ""
+        try:
+            issues = issues + engine.validate_cfg(cfg)
+        except engine.EngineUnavailable as exc:
+            engine_checked, engine_note = False, str(exc)
+        errors = [issue for issue in issues if issue.get("severity", "error") == "error"]
+        return Response({"ok": not errors, "issues": issues, "engine_checked": engine_checked,
+                         "engine_note": engine_note})
+
+
 urlpatterns = [
     path("templates/", TemplateListView.as_view(), name="template-list"),
     path("templates/<int:template_id>/", TemplateManifestView.as_view(), name="template-manifest"),
+    path("templates/<int:template_id>/check/", TemplateCheckView.as_view(), name="template-check"),
 ]

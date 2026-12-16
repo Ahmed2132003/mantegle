@@ -81,3 +81,19 @@ they land they add methods here, not a second client.
 
 No upload, no editing, no offline cache, no push notifications. The project list is a plain read with pull-to-refresh, and
 "new project" sends only a name (the job dict is the server's default until the editing parts arrive).
+
+## Templates (P48B)
+
+`lib/features/templates/` is everything that knows what a template asks for:
+
+- `templates_service.dart` - the catalogue (`TemplateInfo`), the manifest model (`TemplateManifest`, `ManifestGroup`,
+  `ManifestField`, `VisibleIf`), the check result (`CfgCheck`), the client (`HttpTemplateApi`), and the path helpers.
+  `toCfg` turns form values into the cfg the server takes; `canvas` and `video` are passed in by the screen, because no
+  manifest declares them.
+- `manifest_form.dart` - `ManifestForm`, built from the manifest at runtime: one widget per field type, a group's gate
+  switch, each field's `visibleIf`, and local validation. A `GlobalKey<ManifestFormState>` exposes `values` and
+  `validate()`.
+- `template_picker.dart` - `TemplatePicker`, the catalogue with coming-soon templates disabled.
+
+The server checks the same cfg at `POST /api/templates/<id>/check/` and again on submit, so a field the form showed is a
+field the server checks, and an error comes back with the field's own path.

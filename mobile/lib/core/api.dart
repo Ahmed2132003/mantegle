@@ -149,6 +149,8 @@ class ApiClient {
   /// The raw calls the upload service needs: JSON in, JSON out, and bytes up.
   Future<Map<String, dynamic>> getJson(String path) => _get(path);
 
+  Future<List<Map<String, dynamic>>> getJsonList(String path) => _getList(path);
+
   Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body) => _post(path, body);
 
   Future<Map<String, dynamic>> putBytes(String path, List<int> bytes) async {
