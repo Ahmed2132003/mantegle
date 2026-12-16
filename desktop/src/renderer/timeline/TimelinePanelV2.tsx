@@ -174,6 +174,21 @@ export function TimelinePanelV2({ style, width: fixedWidth, clock }: TimelinePan
               onRedo={() => projectStore.getState().redo()}
             />
           </>
+        ) : project === null ? (
+          // Nothing to edit yet: the button creates the project the timeline would live in, not a silent no-op.
+          <div data-testid="timeline-panel-no-project" style={{ padding: '6px 8px' }}>
+            <div>{t('panel.timelineV2.noProject')}</div>
+            <button
+              type="button"
+              data-testid="timeline-panel-new-project"
+              onClick={() => {
+                void projectStore.getState().newProject();
+              }}
+            >
+              {t('panel.timelineV2.newProject')}
+            </button>
+            <div style={{ opacity: 0.7, marginTop: 4 }}>{t('panel.timelineV2.noProjectHint')}</div>
+          </div>
         ) : (
           <div data-testid="timeline-panel-empty" style={{ padding: '6px 8px' }}>
             <div>{t('panel.timelineV2.empty')}</div>

@@ -8,6 +8,7 @@ export const IPC_CHANNELS = {
   sidecarLogs: 'mantegle:sidecar:logs',
   projectInvoke: 'mantegle:project:invoke',
   menuCommand: 'mantegle:menu:command',
+  menuPopup: 'mantegle:menu:popup',
   queueInvoke: 'mantegle:queue:invoke',
   queueEvent: 'mantegle:queue:event',
   cloudInvoke: 'mantegle:cloud:invoke',
@@ -597,9 +598,34 @@ export function isMenuCommand(value: unknown): value is MenuCommand {
   );
 }
 
+/** The app menu's top-level entries, in bar order. The in-app bar asks for one of these by name, never by label. */
+export const MENU_MENUS = ['file', 'edit', 'view', 'help'] as const;
+export type MenuMenuName = (typeof MENU_MENUS)[number];
+
+/** Open one top-level menu of the app menu at a point in the window (CSS pixels of the renderer). */
+export interface MenuPopupRequest {
+  menu: MenuMenuName;
+  x: number;
+  y: number;
+}
+export function isMenuPopupRequest(value: unknown): value is MenuPopupRequest {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as { menu?: unknown; x?: unknown; y?: unknown };
+  return (
+    typeof v.menu === 'string' &&
+    (MENU_MENUS as readonly string[]).includes(v.menu) &&
+    typeof v.x === 'number' &&
+    Number.isFinite(v.x) &&
+    typeof v.y === 'number' &&
+    Number.isFinite(v.y)
+  );
+}
+
 /** Exposed by the preload script as `window.mantegleMenu`. */
 export interface MantegleMenuApi {
   onCommand(listener: (command: MenuCommand) => void): () => void;
+  /** Opens the app menu's File/Edit/View/Help submenu where the in-app bar was clicked; false when there is none. */
+  popup(request: MenuPopupRequest): Promise<boolean>;
 }
 
 export interface ExportPreset {

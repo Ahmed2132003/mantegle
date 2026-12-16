@@ -50,12 +50,16 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* The stacked panels below the timeline are taller than most windows: they scroll, the app does not clip. */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .shell__top {
   display: flex;
-  flex: 1 1 0;
-  min-height: 0;
+  /* Grow into spare height on a tall window, never shrink below a usable media bin / preview / inspector row. */
+  flex: 1 1 auto;
+  min-height: 360px;
 }
 
 .menubar {
@@ -75,9 +79,20 @@ body {
 }
 
 .menubar__item {
+  background: transparent;
   color: var(--color-text-muted);
-  padding: var(--space-1) var(--space-2);
+  border: 0;
   border-radius: var(--radius-1);
+  padding: var(--space-1) var(--space-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.menubar__item:hover,
+.menubar__item:focus-visible {
+  background: var(--color-surface);
+  color: var(--color-text);
+  outline: none;
 }
 
 .menubar__spacer {

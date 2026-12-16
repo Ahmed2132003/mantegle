@@ -5,9 +5,10 @@ import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electr
 import { userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { LUT_EXTENSIONS } from '../shared/projectLuts';
-import { DEFAULT_APP_SETTINGS, IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod, isSettingsMethod } from '../shared/ipc';
+import { DEFAULT_APP_SETTINGS, IPC_CHANNELS, isMenuPopupRequest, isProjectMethod, isQueueMethod, isRpcMethod, isSettingsMethod } from '../shared/ipc';
 import type { MenuCommand, ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
-import { installAppMenu } from './menu';
+import { installAppMenu, popupAppMenu } from './menu';
+import type { MenuOptions } from './menu';
 import { parseCleanupItems } from './project/cacheCleanup';
 import { runCloud } from './project/cloudHandlers';
 import { ProjectError } from './project/format';
@@ -309,6 +310,33 @@ function sendMenuCommand(command: MenuCommand): void {
   if (win && !win.isDestroyed()) win.webContents.send(IPC_CHANNELS.menuCommand, command);
 }
 
+/** Help > About: the app's own version, plus the runtime it runs on. */
+function showAbout(): void {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  const detail = `Version ${app.getVersion()}\nElectron ${process.versions.electron}\nChromium ${process.versions.chrome}`;
+  if (win && !win.isDestroyed()) {
+    void dialog.showMessageBox(win, { type: 'info', title: 'About Mantegle', message: 'Mantegle', detail, buttons: ['OK'] });
+  } else {
+    dialog.showMessageBox({ type: 'info', title: 'About Mantegle', message: 'Mantegle', detail, buttons: ['OK'] });
+  }
+}
+
+/** The options every install of the app menu gets, so a rebuild never drops About. */
+const menuOptions = (recent?: MenuOptions['recent']): MenuOptions => ({
+  send: sendMenuCommand,
+  recent,
+  about: showAbout,
+});
+
+// The in-app menu bar has no native bar to click (autoHideMenuBar), so it asks the main process to open one.
+function registerMenuIpc(): void {
+  ipcMain.handle(IPC_CHANNELS.menuPopup, (event, request: unknown): boolean => {
+    if (!isMenuPopupRequest(request)) return false;
+    const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+    return popupAppMenu(request, win);
+  });
+}
+
 // Methods that change the recent list: the File > Open recent submenu is rebuilt after them.
 const RECENT_CHANGING: ReadonlySet<ProjectMethodName> = new Set(['create', 'open', 'saveAs']);
 
@@ -321,7 +349,7 @@ function registerProjectIpc(): void {
   projectService = service;
   const refreshMenu = (): void => {
     void service.recent().then(
-      (recent) => installAppMenu({ send: sendMenuCommand, recent }),
+      (recent) => installAppMenu(menuOptions(recent)),
       () => undefined,
     );
   };
@@ -531,7 +559,8 @@ function start(): void {
 
 app.whenReady().then(async () => {
   registerCrashHandlers();
-  installAppMenu({ send: sendMenuCommand });
+  installAppMenu(menuOptions());
+  registerMenuIpc();
   registerProjectIpc();
   registerSettingsIpc();
   // Read before the sidecar starts, so the first launch already uses the chosen ffmpeg and folders.

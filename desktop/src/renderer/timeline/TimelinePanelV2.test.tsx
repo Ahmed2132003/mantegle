@@ -284,3 +284,31 @@ describe('reaching the timeline by mouse (P44S)', () => {
     }
   });
 });
+
+describe('with no project open (first launch)', () => {
+  test('the panel asks for a project instead of a button that does nothing', () => {
+    projectStore.setState({ folder: null, history: null });
+    const original = projectStore.getState().newProject;
+    const newProject = vi.fn(async () => true);
+    projectStore.setState({ newProject });
+    render(<TimelinePanelV2 width={800} />);
+    try {
+      expect(screen.getByTestId('timeline-panel-no-project')).toBeTruthy();
+      expect(screen.getByTestId('timeline-panel').textContent).toContain('No project is open');
+      // The old dead control: "New timeline" with no history to edit.
+      expect(screen.queryByTestId('timeline-panel-new')).toBeNull();
+      fireEvent.click(screen.getByTestId('timeline-panel-new-project'));
+      expect(newProject).toHaveBeenCalledTimes(1);
+    } finally {
+      projectStore.setState({ newProject: original });
+    }
+  });
+
+  test('an open project without a timeline still offers the timeline button', () => {
+    load(null);
+    render(<TimelinePanelV2 width={800} />);
+    expect(screen.queryByTestId('timeline-panel-no-project')).toBeNull();
+    expect(screen.getByTestId('timeline-panel-empty')).toBeTruthy();
+    expect(screen.getByTestId('timeline-panel-new')).toBeTruthy();
+  });
+});

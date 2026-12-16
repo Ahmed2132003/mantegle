@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { SidecarLogEntry } from '../../../shared/ipc';
+import { MENU_MENUS } from '../../../shared/ipc';
+import type { MenuMenuName, SidecarLogEntry } from '../../../shared/ipc';
 import { useTranslation } from 'react-i18next';
 import { setLanguage } from '../i18n';
 import type { AppLanguage } from '../i18n';
@@ -88,13 +89,27 @@ export function LogsPanel() {
 export function MenuBar() {
   const { t, i18n } = useTranslation();
   const next: AppLanguage = i18n.language === 'ar' ? 'en' : 'ar';
+  // The window hides the native menu bar, so these open the same File/Edit/View/Help menus the accelerators use.
+  const openMenu = (menu: MenuMenuName, el: HTMLElement): void => {
+    const api = window.mantegleMenu;
+    if (!api?.popup) return;
+    const rect = el.getBoundingClientRect();
+    void api.popup({ menu, x: Math.round(rect.left), y: Math.round(rect.bottom) });
+  };
   return (
     <header className="menubar" data-testid="menu-bar">
       <h1 className="menubar__brand">Mantegle</h1>
-      {(['file', 'edit', 'view', 'help'] as const).map((key) => (
-        <span key={key} className="menubar__item">
+      {MENU_MENUS.map((key) => (
+        <button
+          key={key}
+          type="button"
+          className="menubar__item"
+          data-testid={`menu-${key}`}
+          aria-haspopup="menu"
+          onClick={(e) => openMenu(key, e.currentTarget)}
+        >
           {t(`menu.${key}`)}
-        </span>
+        </button>
       ))}
       <span className="menubar__spacer" />
       <button

@@ -51,6 +51,7 @@ const menuApi: MantegleMenuApi = {
     subscribe<unknown>(IPC_CHANNELS.menuCommand, (value) => {
       if (isMenuCommand(value)) listener(value);
     }),
+  popup: (request) => ipcRenderer.invoke(IPC_CHANNELS.menuPopup, request),
 };
 contextBridge.exposeInMainWorld('mantegleMenu', menuApi);
 
