@@ -21,6 +21,9 @@ import { AudioPanel, isAudioPanelEnabled } from '../audio/AudioPanel';
 import { AiToolsPanel, isAiToolsEnabled } from '../ai/AiToolsPanel';
 import { CloudSyncPanel } from '../cloud/CloudSyncPanel';
 import { BrollPanel, isBrollPanelEnabled } from '../broll/BrollPanel';
+import { BrandKitPanel } from '../brand/BrandKitPanel';
+import { PacksPanel } from '../brand/PacksPanel';
+import type { BrandKit } from '../../shared/ipc';
 
 const MIN_SIDE = 200;
 const MIN_CENTER = 360;
@@ -64,6 +67,9 @@ export function App() {
   const projectFolder = useProjectStore((s) => s.folder);
   const cloudProjectId = useProjectStore((s) => (selectProject(s)?.ui?.cloudProjectId as string | undefined) ?? null);
   const editProject = useProjectStore((s) => s.edit);
+  // P52: the brand kit and the packs act on the open project's job; the kit itself is remembered in project.json.
+  const job = useProjectStore((s) => (selectProject(s)?.job as Record<string, unknown> | undefined) ?? null);
+  const brandKit = useProjectStore((s) => (selectProject(s)?.ui?.brand as BrandKit | undefined) ?? null);
 
   const showLivePreview = livePreview || hasTimeline;
 
@@ -155,6 +161,20 @@ export function App() {
           }
           style={{ maxHeight: 160, overflow: 'auto' }}
         />
+        <BrandKitPanel
+          job={job}
+          brand={brandKit}
+          folder={projectFolder}
+          style={{ maxHeight: 320, overflow: 'auto' }}
+          onApplied={(next, kit) =>
+            editProject((draft) => {
+              // Both halves are the project's: the job the brand landed in, and the kit that produced it.
+              draft.job = next;
+              draft.ui.brand = kit;
+            })
+          }
+        />
+        <PacksPanel folder={projectFolder} style={{ maxHeight: 280, overflow: 'auto' }} />
         {audioOn && <AudioPanel style={{ maxHeight: 260, overflow: 'auto' }} />}
         {aiToolsOn && <AiToolsPanel style={{ maxHeight: 240, overflow: 'auto' }} />}
         {brollOn && (

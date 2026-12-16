@@ -50,6 +50,12 @@ cancelled and awaited, exit code 0.
 | save_template | `name`, `template`, `overwrite?` | `{path, status, issues}` |
 | list_fonts | - | `{fonts: [{name, file, path}]}` |
 | list_presets | - | `{presets: [...], encoders, default_encoder}` (P21) |
+| brand_read | `path` | `{brand, path}` (P52) |
+| apply_brand | `job`, `brand` (object or path), `template_id?` | `{job, applied: [{token, path, value, scope}], skipped: [token], brand_path}` (P52) |
+| packs_list | `dir` | `{dir, packs: [{folder, name, version, license, notes, styles: [{name, path}], fonts, images, error}]}` (P52) |
+| packs_install | `path`, `into` | `{path, into, name, version, license, notes, styles, files}` (P52) |
+| packs_export | `path`, `name`, `styles`, `license`, `version?`, `notes?`, `fonts?`, `images?` | `{path, document}` (P52) |
+| packs_save_style | `pack_dir`, `style`, `name?`, `overwrite?` | `{path, status, issues}` (P52) |
 | probe_encoders | `refresh?` | `{ffmpeg, platform, encoders: [...], usable, best, error}` (P21) |
 
 
@@ -69,6 +75,32 @@ Saved styles are the `templates/*.json` files that `mt.ask.maybe_save_template` 
   `{path, status: "ok" | "warning" | "invalid", issues}`. I/O failures are `TEMPLATE_WRITE_FAILED`.
 - `list_fonts`: `{fonts: [{name, file, path}]}` for the font files in the `fonts` folder (`mt.fonts.list_local_fonts`, same order);
   `name` is the file stem. System fonts are not listed; a font field also accepts a font name or a path.
+
+## Brand kits and template packs (added in P52, protocol_version stays 1)
+A brand kit is one JSON file (`format: "mtbrand"`, `format_version: 1`, `name`, `role`, `tagline`, `colours`, `fonts`, `logo`);
+a pack is a zip with `pack.json` plus `styles/`, `fonts/` and `images/` (see `mt/engine/packs.py`). The desktop panels go
+through these five methods; they never read the files themselves.
+- `brand_read {path}`: `load_brand_kit(path)` -> `{brand, path}`. Errors carry the kit's own code: `BRAND_MISSING`,
+  `BRAND_UNREADABLE`, `BRAND_WRONG_FORMAT`, `BRAND_VERSION`, `BRAND_NO_NAME`, `BRAND_BAD_COLOURS`, `BRAND_BAD_COLOUR`,
+  `BRAND_BAD_FONTS`.
+- `apply_brand {job, brand, template_id?}`: `brand` is a brand kit object or the path of one; `template_id` defaults to the job's
+  own `template`. The manifest is the template's, so a token the template has no field for comes back in `skipped` instead of being
+  written somewhere plausible. Result `{job, applied, skipped, brand_path}`; the caller's job is never edited. A job whose template has
+  no manifest is `BRAND_NO_TEMPLATE` (`mt.engine.api.apply_brand`).
+- `packs_list {dir}`: reads `<dir>/<pack>/pack.json` for every sub-folder and returns name, version, licence, notes and the names of
+  its styles, fonts and images. A folder without `pack.json` is skipped; an unreadable one comes back with `error` set and is not
+  dropped. Nothing is extracted.
+- `packs_install {path, into}`: validates the pack (format, version, licence, every member under `styles/`, `fonts/`, `images/`, every
+  promised file present) and only then writes the whole pack into `into` - including `pack.json`, so the installed folder reads back
+  through `packs_list`. A refused pack writes nothing. Errors: `PACK_MISSING`, `PACK_UNREADABLE`, `PACK_NO_DOCUMENT`,
+  `PACK_BAD_DOCUMENT`, `PACK_WRONG_FORMAT`, `PACK_VERSION`, `PACK_NO_LICENSE`, `PACK_BAD_PATH`, `PACK_MISSING_FILE`.
+- `packs_save_style {pack_dir, style, name?, overwrite?}`: copies one installed style into the gallery as
+  `templates/<name>.json`, through the same write `save_template` uses (`TEMPLATE_EXISTS` unless `overwrite`). `style` is the
+  `path` that `packs_list` returned and must resolve to a `*.json` file directly inside `<pack_dir>/styles`; anything else is
+  `INVALID_ARGUMENT`, a missing file `PACK_MISSING_FILE`.
+- `packs_export {path, name, styles, license, version?, notes?, fonts?, images?}`: `styles` are the `path`s of saved-style files
+  (the same `INVALID_ARGUMENT` rule as `get_saved_template`); `license` must be a non-empty string and at least one style is required
+  (`PACK_NO_LICENSE`, `PACK_NO_STYLES`). Returns `{path, document}` with the manifest that was written.
 
 ## B-roll suggestions (added in P35, protocol_version stays 1)
 `suggest_broll {words?|srt?, provider?, per_cue?}` turns the transcript into cues (a pause or a sentence end closes a cue),

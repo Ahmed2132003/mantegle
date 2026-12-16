@@ -217,7 +217,9 @@ def _safe_member(member):
 
 
 def read_pack(path, into=None):
-    """Validate a pack. -> {"document", "styles": {name: {"template","cfg"}}, "files": {member: extracted path or ""}}."""
+    """Validate a pack. -> {"document", "styles": {name: {"template","cfg"}}, "files": {member: extracted path or ""}}.
+
+    With `into` every style, font and image is written under that folder, and only after the whole pack has passed."""
     source = Path(path)
     if not source.is_file():
         raise PackError("PACK_MISSING", "no pack at %s" % source)
@@ -242,19 +244,26 @@ def read_pack(path, into=None):
         if not str(document.get("license") or "").strip():
             raise PackError("PACK_NO_LICENSE", "the pack has no licence field, so it is not safe to install")
         styles = {}
+        files = {}
+        writes = [(PACK_DOC, archive.read(PACK_DOC))]       # an installed pack keeps its manifest, so packs_list can read it
         for entry in document.get("styles") or []:
             if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
                 raise PackError("PACK_BAD_DOCUMENT", "every style needs a path")
             member = _safe_member(entry["path"])
             try:
-                style = json.loads(archive.read(member).decode("utf-8"))
+                data = archive.read(member)
             except KeyError as exc:
                 raise PackError("PACK_MISSING_FILE", "the pack promises %s but does not carry it" % member) from exc
+            try:
+                style = json.loads(data.decode("utf-8"))
+            except ValueError as exc:
+                raise PackError("PACK_BAD_DOCUMENT", "%s is not valid JSON: %s" % (member, exc)) from exc
             styles[str(entry.get("name") or Path(member).stem)] = {
                 "template": style.get("template", entry.get("template")),
                 "cfg": style.get("cfg") or {},
             }
-        files = {}
+            files[member] = ""
+            writes.append((member, data))
         for kind in ("fonts", "images"):
             for entry in document.get(kind) or []:
                 if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
@@ -264,11 +273,15 @@ def read_pack(path, into=None):
                     data = archive.read(member)
                 except KeyError as exc:
                     raise PackError("PACK_MISSING_FILE", "the pack promises %s but does not carry it" % member) from exc
-                if into is not None:
-                    target = Path(into) / member
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(data)
-                    files[member] = str(target)
-                else:
-                    files[member] = ""
+                files[member] = ""
+                writes.append((member, data))
+    # Everything above is a check; only a pack that passed all of them is written, and then all of it at once.
+    if into is not None:
+        base = Path(into)
+        for member, data in writes:
+            target = base / member
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            if member in files:
+                files[member] = str(target)
     return {"document": document, "styles": styles, "files": files}
