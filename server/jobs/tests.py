@@ -33,6 +33,7 @@ FAKE_RUNNER = textwrap.dedent(
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--kind", default="render")
     args = parser.parse_args()
     mode = open(args.job, encoding="utf-8").read()
     for pct in (0.25, 0.5, 0.75):

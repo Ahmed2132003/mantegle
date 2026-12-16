@@ -76,13 +76,14 @@ def run_job(job):
     """Run one claimed job to a final state. Never raises: a failure is the job's failure."""
     work = job_dir(job)
     cfg_path = work / "job.json"
-    out_path = work / ("result" + (".mp4" if job.kind == Job.Kind.RENDER else ".txt"))
+    suffix = ".mp4" if job.kind == Job.Kind.RENDER else (".json" if job.kind == Job.Kind.TRANSCRIBE else ".txt")
+    out_path = work / ("result" + suffix)
     cfg = dict(job.cfg or {})
     cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
 
     try:
         proc = subprocess.Popen(
-            engine.runner_command(cfg_path, out_path),
+            engine.runner_command(cfg_path, out_path, job.kind),
             cwd=str(settings.REPO_ROOT),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,

@@ -25,3 +25,7 @@ class Project(models.Model):
 
     def __str__(self):
         return self.name
+
+    # P49A: the cues the app shows and edits, and when they last changed (so a second device can tell it is stale).
+    captions = models.JSONField(default=dict, blank=True)
+    captions_updated_at = models.DateTimeField(null=True, blank=True)
