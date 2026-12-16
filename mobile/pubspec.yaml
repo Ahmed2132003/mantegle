@@ -42,6 +42,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   crypto: ^3.0.8
+  video_player: ^2.9.5
 
 dev_dependencies:
   flutter_test:

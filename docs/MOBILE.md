@@ -97,3 +97,17 @@ No upload, no editing, no offline cache, no push notifications. The project list
 
 The server checks the same cfg at `POST /api/templates/<id>/check/` and again on submit, so a field the form showed is a
 field the server checks, and an error comes back with the field's own path.
+
+## Preview and captions (P49B)
+
+- `lib/features/preview/preview_service.dart` - `PreviewController` debounces a scrub, caches stills by (quarter second,
+  cfg hash) in a bounded `StillCache`, shares one request between identical asks and drops a late answer that lost the race.
+- `lib/features/preview/preview_screen.dart` - the scrubber, the frame, and a Play button for the proxy;
+  `proxy_player.dart` plays it with `video_player`.
+- `lib/features/captions/captions_service.dart` - `CaptionCue`, `HttpCaptionsApi`, and `CaptionJobPoller`: follow a
+  transcription job, retry a poll that failed, stop on done/failed/canceled, `stop()`, and `maxPolls` as a backstop.
+- `lib/features/captions/captions_screen.dart` - the cue list with editable lines, save, auto-captions with progress, and
+  the style selector.
+
+The app never invents template defaults: it sends the cfg it built from the manifest and shows the server's answer, which
+is why a still that the engine refuses reads as the engine's own reason on screen.
