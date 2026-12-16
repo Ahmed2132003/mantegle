@@ -1,0 +1,7 @@
+# P45A: the render server's own dependencies. The engine (mt/) stays on the root requirements.txt; the server imports the
+# engine, never the other way round, so Django is never a dependency of the engine.
+Django==5.2.20
+djangorestframework==3.16.1
+drf-spectacular==0.28.0
+# mt.engine.schema.validate_job needs it, and a project's job is validated on write.
+jsonschema>=4.0,<5
