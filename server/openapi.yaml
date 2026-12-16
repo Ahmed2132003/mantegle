@@ -425,10 +425,40 @@ paths:
         '204':
           description: No response body
   /api/projects/{project_id}/assets/:
+    get:
+      operationId: projects_assets_list
+      description: |-
+        A project's assets, and starting a new upload.
+
+        GET lists what the project holds (newest first): that is the asset registry the app shows, and how an interrupted upload
+        finds itself again. POST declares a new file's name, size and sha256 and returns the id to send chunks to.
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - assets
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Asset'
+          description: ''
     post:
       operationId: projects_assets_create
-      description: 'Start an upload: declare the file''s name, size and sha256 and
-        get an id to send chunks to.'
+      description: |-
+        A project's assets, and starting a new upload.
+
+        GET lists what the project holds (newest first): that is the asset registry the app shows, and how an interrupted upload
+        finds itself again. POST declares a new file's name, size and sha256 and returns the id to send chunks to.
       parameters:
       - in: path
         name: project_id
@@ -505,6 +535,43 @@ paths:
           description: No response body
         '503':
           description: No response body
+  /api/templates/:
+    get:
+      operationId: templates_list
+      tags:
+      - templates
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Template'
+          description: ''
+  /api/templates/{template_id}/:
+    get:
+      operationId: templates_retrieve
+      parameters:
+      - in: path
+        name: template_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - templates
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
 components:
   schemas:
     Asset:
@@ -770,6 +837,26 @@ components:
       required:
       - password
       - username
+    Template:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        desc:
+          type: string
+          readOnly: true
+        coming_soon:
+          type: boolean
+          readOnly: true
+      required:
+      - coming_soon
+      - desc
+      - id
+      - name
     UserToken:
       type: object
       description: 'What register and login answer: the account and its token.'

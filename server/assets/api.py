@@ -90,7 +90,18 @@ def _owned(request, pk):
 
 
 class AssetInitView(APIView):
-    """Start an upload: declare the file's name, size and sha256 and get an id to send chunks to."""
+    """A project's assets, and starting a new upload.
+
+    GET lists what the project holds (newest first): that is the asset registry the app shows, and how an interrupted upload
+    finds itself again. POST declares a new file's name, size and sha256 and returns the id to send chunks to.
+    """
+
+    @extend_schema(responses=AssetSerializer(many=True), tags=["assets"])
+    def get(self, request, project_id):
+        project = Project.objects.filter(owner=request.user, pk=project_id).first()
+        if project is None:
+            return Response({"detail": "no such project"}, status=status.HTTP_404_NOT_FOUND)
+        return Response([asset_dict(asset) for asset in Asset.objects.filter(owner=request.user, project=project)])
 
     @extend_schema(request=AssetInitSerializer, responses={201: AssetSerializer}, tags=["assets"])
     def post(self, request, project_id):
