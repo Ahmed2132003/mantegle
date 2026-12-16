@@ -4,7 +4,9 @@ The child prints one JSON object per line: {"progress": 0..1, "message": "..."} 
 {"result": "<path>"} on success or {"error": "..."} on failure. Nothing about the engine is imported here.
 """
 import json
+import os
 import queue
+import signal
 import subprocess
 import threading
 import time
@@ -17,6 +19,30 @@ from . import engine
 from .models import Job
 
 POLL_SECONDS = 0.2
+
+# The child gets the engine's environment and nothing of the server's secrets: no DJANGO_SECRET_KEY, no database path, no
+# tokens. A render has no business reading them, and a compromised job could otherwise print them into its result.
+CHILD_ENV_KEEP = (
+    "PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE",
+    "LANG", "LC_ALL", "PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "VIRTUAL_ENV_PROMPT",
+)
+
+
+def child_env():
+    env = {k: v for k, v in os.environ.items() if k in CHILD_ENV_KEEP or k.startswith("MANTEGLE_")}
+    env["PYTHONUNBUFFERED"] = "1"
+    return env
+
+
+def stop_child(proc, hard=False):
+    """Stop the whole child process group, so a render's own ffmpeg children die with it."""
+    try:
+        if os.name == "posix":
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL if hard else signal.SIGTERM)
+        else:
+            proc.kill() if hard else proc.terminate()
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
 
 
 def claim_next():
@@ -63,6 +89,8 @@ def run_job(job):
             stderr=subprocess.PIPE,
             text=True,
             bufsize=1,
+            env=child_env(),
+            start_new_session=(os.name == "posix"),  # its own group, so stop_child can take ffmpeg down too
         )
     except OSError as exc:
         return _finish(job, Job.Status.FAILED, error="could not start the engine: %s" % exc)
@@ -83,11 +111,11 @@ def run_job(job):
     while True:
         if killed_for is None and Job.objects.filter(pk=job.pk, cancel_requested=True).exists():
             killed_for = Job.Status.CANCELED
-            proc.terminate()
+            stop_child(proc)
         if killed_for is None and time.monotonic() > deadline:
             killed_for = Job.Status.FAILED
             failure = "timed out after %d seconds" % job.timeout_seconds
-            proc.kill()
+            stop_child(proc, hard=True)
         try:
             line = lines.get(timeout=POLL_SECONDS)
         except queue.Empty:

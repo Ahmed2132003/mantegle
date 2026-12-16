@@ -17,6 +17,7 @@ from rest_framework import parsers, serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import quota
 from projects.models import Project
 
 from . import storage
@@ -103,11 +104,11 @@ class AssetInitView(APIView):
         sha256 = declared.validated_data["sha256"].lower()
         if not name:
             return Response({"name": ["a file name is required"]}, status=status.HTTP_400_BAD_REQUEST)
-        if size > settings.MAX_ASSET_BYTES:
-            return Response(
-                {"detail": "the file is larger than the limit", "max_bytes": settings.MAX_ASSET_BYTES},
-                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            )
+        # P46: the per-file limit and the account's storage quota, both refused before a byte is written.
+        refused = quota.check_asset(request.user, size)
+        if refused is not None:
+            code, payload = refused
+            return Response(payload, status=code)
         asset = Asset.objects.create(
             owner=request.user,
             project=project,

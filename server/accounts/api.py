@@ -11,6 +11,7 @@ from rest_framework import serializers, status
 from rest_framework.authtoken.models import Token
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 User = get_user_model()
@@ -72,6 +73,10 @@ def _user_payload(user):
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
+    # P46: register and login are the only open doors, so they are the ones that need a rate limit (by address, since the
+    # caller has no token yet). A scoped throttle applies here; the default user throttle has no key for an anonymous call.
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth"
 
     @extend_schema(request=RegisterSerializer, responses={201: UserTokenSerializer}, tags=["accounts"])
     def post(self, request):
@@ -83,6 +88,8 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth"
 
     @extend_schema(request=LoginSerializer, responses={200: UserTokenSerializer}, tags=["accounts"])
     def post(self, request):

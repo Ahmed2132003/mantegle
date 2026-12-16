@@ -1,0 +1,54 @@
+# Mantegle render server: web + worker (P46).
+#
+#   cp .env.example .env      # then put a real DJANGO_SECRET_KEY in it
+#   docker compose up --build
+#
+# Both services run the same image; only the command differs. They share the /data volume, which holds the sqlite database
+# and the uploaded media, so the worker sees the files the web process accepted.
+
+x-app-env: &app-env
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in .env - the server will not start without it}
+  DJANGO_DEBUG: "0"
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+  DJANGO_CORS_ORIGINS: ${DJANGO_CORS_ORIGINS:-}
+  DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-0}
+  DJANGO_DB_PATH: /data/db.sqlite3
+  DJANGO_MEDIA_ROOT: /data/media
+  DJANGO_ENGINE_PYTHON: /usr/local/bin/python
+  QUOTA_ASSET_BYTES: ${QUOTA_ASSET_BYTES:-2147483648}
+  QUOTA_USER_BYTES: ${QUOTA_USER_BYTES:-21474836480}
+  QUOTA_JOBS_PER_DAY: ${QUOTA_JOBS_PER_DAY:-100}
+  QUOTA_JOBS_RUNNING: ${QUOTA_JOBS_RUNNING:-2}
+  JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-1800}
+  JOB_MAX_TIMEOUT_SECONDS: ${JOB_MAX_TIMEOUT_SECONDS:-7200}
+  RETENTION_DAYS: ${RETENTION_DAYS:-7}
+
+services:
+  web:
+    build: .
+    environment: *app-env
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/ready/').status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  worker:
+    build: .
+    command: ["sh", "-c", "cd server && exec python manage.py run_worker"]
+    environment: *app-env
+    volumes:
+      - data:/data
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  data:

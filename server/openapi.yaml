@@ -188,6 +188,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserToken'
           description: ''
+  /api/health/:
+    get:
+      operationId: health_retrieve
+      description: 'Liveness only: the process answers.'
+      tags:
+      - health
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
   /api/jobs/:
     get:
       operationId: jobs_list
@@ -481,6 +492,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/Job'
           description: ''
+  /api/ready/:
+    get:
+      operationId: ready_retrieve
+      description: 'Readiness: database and engine both usable.'
+      tags:
+      - health
+      security:
+      - {}
+      responses:
+        '200':
+          description: No response body
+        '503':
+          description: No response body
 components:
   schemas:
     Asset:
