@@ -21,7 +21,8 @@ export const CRASH_FILE = 'crash.log';
 export const CRASH_MAX_BYTES = 512 * 1024;
 
 export function crashLogPath(userData: string): string {
-  return join(userData, CRASH_FILE);
+  // Forward slashes on every platform: the path is written into records people paste, and Windows accepts them for file work.
+  return join(userData, CRASH_FILE).replaceAll('\\', '/');
 }
 
 /** One block a person can read and paste, with paths and the user name taken out. */
