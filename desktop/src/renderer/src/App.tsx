@@ -23,6 +23,7 @@ import { CloudSyncPanel } from '../cloud/CloudSyncPanel';
 import { BrollPanel, isBrollPanelEnabled } from '../broll/BrollPanel';
 import { BrandKitPanel } from '../brand/BrandKitPanel';
 import { PacksPanel } from '../brand/PacksPanel';
+import { SettingsPanel } from '../settings/SettingsPanel';
 import type { BrandKit } from '../../shared/ipc';
 
 const MIN_SIDE = 200;
@@ -175,6 +176,7 @@ export function App() {
           }
         />
         <PacksPanel folder={projectFolder} style={{ maxHeight: 280, overflow: 'auto' }} />
+        <SettingsPanel style={{ maxHeight: 340, overflow: 'auto' }} />
         {audioOn && <AudioPanel style={{ maxHeight: 260, overflow: 'auto' }} />}
         {aiToolsOn && <AiToolsPanel style={{ maxHeight: 240, overflow: 'auto' }} />}
         {brollOn && (

@@ -11,6 +11,7 @@ export const IPC_CHANNELS = {
   queueInvoke: 'mantegle:queue:invoke',
   queueEvent: 'mantegle:queue:event',
   cloudInvoke: 'mantegle:cloud:invoke',
+  settingsInvoke: 'mantegle:settings:invoke',
 } as const;
 
 /** Cloud sync (P51B): the renderer asks, the main process packages and talks to the server. */
@@ -24,6 +25,65 @@ export type CloudOutcome =
   | { kind: 'imported'; projectId: string; version: number; name: string }
   | { kind: 'conflict'; projectId: string; version: number; copyId: string; detail: string }
   | { kind: 'failed'; status: number; detail: string };
+
+/** P53: the app's settings document. Off by default: no telemetry, and no update feed means no update request at all. */
+export interface AppSettings {
+  version: number;
+  language: 'auto' | 'ar' | 'en';
+  cacheDir: string;
+  cacheLimitMb: number;
+  ffmpegPath: string;
+  modelsDir: string;
+  encoder: string;
+  telemetry: boolean;
+  updateFeedUrl: string;
+  firstRunDone: boolean;
+}
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  version: 1,
+  language: 'auto',
+  cacheDir: '',
+  cacheLimitMb: 0,
+  ffmpegPath: '',
+  modelsDir: '',
+  encoder: '',
+  telemetry: false,
+  updateFeedUrl: '',
+  firstRunDone: false,
+};
+
+export interface SettingsResult {
+  settings: AppSettings;
+  /** What had to be replaced while reading or writing (never fatal). */
+  issues: string[];
+}
+
+export interface SettingsMethods {
+  get: { params: void; result: SettingsResult };
+  save: { params: { settings: AppSettings }; result: SettingsResult };
+  /** How much the cache folder holds right now. */
+  cacheSize: { params: { dir: string }; result: { bytes: number; files: number } };
+  /** Empty a cache folder the app owns; anything else comes back `cleared: false` with the reason. */
+  clearCache: { params: { dir: string }; result: { cleared: boolean; reason?: string } };
+  /** Write a diagnostic bundle (versions, sanitised settings, logs) to a file the user picks; null = cancelled. */
+  diagnostics: { params: void; result: { path: string | null } };
+  /** Ask the configured feed once. Off unless an https feed is set; never downloads. */
+  updateCheck: { params: void; result: { enabled: boolean; available: string | null; error: string | null } };
+}
+export type SettingsMethodName = keyof SettingsMethods;
+export const SETTINGS_METHODS = ['get', 'save', 'cacheSize', 'clearCache', 'diagnostics', 'updateCheck'] as const satisfies readonly SettingsMethodName[];
+export function isSettingsMethod(value: unknown): value is SettingsMethodName {
+  return typeof value === 'string' && (SETTINGS_METHODS as readonly string[]).includes(value);
+}
+
+/** Exposed by the preload script as `window.mantegleSettings`. */
+export interface MantegleSettingsApi {
+  invoke<M extends SettingsMethodName>(
+    method: M,
+    params?: SettingsMethods[M]['params'],
+  ): Promise<RpcOutcome<SettingsMethods[M]['result']>>;
+}
 
 /** protocol_version this client speaks (docs/RPC.md). */
 export const PROTOCOL_VERSION = 1;
@@ -90,6 +150,11 @@ export interface RpcMethods {
       capabilities: unknown;
       methods: unknown;
       ffmpeg: unknown;
+      /** P53: the paths actually in use, and what the first-run wizard reports. */
+      ffmpeg_path?: string | null;
+      ffprobe_path?: string | null;
+      raqm?: boolean;
+      arabic_mode?: string;
     };
   };
   probe_stabilisation: { params: void; result: { available: boolean; reason: 'ffmpeg_missing' | 'filters_missing' | null } };
@@ -459,7 +524,7 @@ export interface ProjectMethods {
   pickMedia: { params: void; result: string[] | null };
   importLut: { params: { folder: string }; result: { path: string } | null };
   /** A filtered open dialog; null = cancelled. `kind` picks the filter in the main process, so the renderer cannot ask for any file. */
-  pickFile: { params: { kind: 'pack' | 'brand' | 'image'; title?: string }; result: string | null };
+  pickFile: { params: { kind: 'pack' | 'brand' | 'image' | 'folder'; title?: string }; result: string | null };
   importBroll: { params: { folder: string; path: string }; result: { path: string } };
   saveBrollAttribution: { params: { folder: string; format: 'csv' | 'md'; text: string }; result: { path: string } | null };
   importMedia: {
@@ -653,5 +718,6 @@ declare global {
     mantegleProject?: MantegleProjectApi;
     mantegleMenu?: MantegleMenuApi;
     mantegleQueue?: MantegleQueueApi;
+    mantegleSettings?: MantegleSettingsApi;
   }
 }

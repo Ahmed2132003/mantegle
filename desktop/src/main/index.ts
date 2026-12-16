@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
+import { userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { LUT_EXTENSIONS } from '../shared/projectLuts';
-import { IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod } from '../shared/ipc';
+import { DEFAULT_APP_SETTINGS, IPC_CHANNELS, isProjectMethod, isQueueMethod, isRpcMethod, isSettingsMethod } from '../shared/ipc';
 import type { MenuCommand, ProjectData, ProjectMethodName, RpcOutcome } from '../shared/ipc';
 import { installAppMenu } from './menu';
 import { parseCleanupItems } from './project/cacheCleanup';
@@ -16,19 +17,160 @@ import { writeTextFile } from './project/textFile';
 import { QueueError, RenderQueue } from './queue/RenderQueue';
 import { RpcError, SidecarError, SidecarManager } from './SidecarManager';
 import { resolveSidecarLaunch } from './sidecarLaunch';
+import { runSettings, settingsStoreFor } from './settings/ipc';
+import { appendCrash, crashFromError, crashLogPath, formatCrash } from './settings/crash';
+import { buildDiagnosticBundle } from './settings/sanitise';
+import { checkOnce } from './settings/updater';
+import type { UpdaterLike } from './settings/updater';
+import type { CrashRecord } from './settings/crash';
 
 let sidecar: SidecarManager | null = null;
+/** P53: the open project, so its cache folder can be measured and cleared with the app's own. */
+let projectService: ProjectService | null = null;
+/** P53: the settings in force. Loaded before the sidecar starts, so an override is in place from the first launch. */
+let settings = { ...DEFAULT_APP_SETTINGS };
 let quitting = false;
 
 // Dev vs packaged resolution lives in ./sidecarLaunch.
-function sidecarLaunch(): { pythonPath: string; args: string[]; cwd: string } {
+function sidecarLaunch() {
   return resolveSidecarLaunch({
     isPackaged: app.isPackaged,
     platform: process.platform,
     resourcesPath: process.resourcesPath,
     appPath: resolve(app.getAppPath()),
     env: process.env,
+    // P53: where the settings say ffmpeg, the cache and the models live.
+    overrides: { ffmpegPath: settings.ffmpegPath, cacheDir: settings.cacheDir, modelsDir: settings.modelsDir },
   });
+}
+
+/** The fields the engine reads from its environment; changing one means the process must be started again to see it. */
+function launchRelevant(a: typeof settings, b: typeof settings): boolean {
+  return a.ffmpegPath !== b.ffmpegPath || a.cacheDir !== b.cacheDir || a.modelsDir !== b.modelsDir;
+}
+
+/** Stop and start the same manager with the new environment: listeners, the queue and every IPC handler stay as they are. */
+function restartSidecar(): void {
+  const mgr = sidecar;
+  if (!mgr) {
+    startSidecar();
+    return;
+  }
+  const launch = sidecarLaunch();
+  void mgr
+    .stop()
+    .then(() => {
+      mgr.setLaunchEnv(launch.env);
+      return mgr.start();
+    })
+    .catch((err: unknown) =>
+      broadcast(IPC_CHANNELS.sidecarLog, {
+        seq: -1,
+        ts: Date.now(),
+        level: 'error',
+        source: 'manager',
+        message: `restart after a settings change failed: ${String(err)}`,
+      }),
+    );
+}
+
+/** P53: write a crash down where it can be read later, with paths and the user name taken out. Never throws. */
+function recordCrash(record: CrashRecord): void {
+  const userData = app.getPath('userData');
+  const context = { home: app.getPath('home'), appData: userData, userName: userInfo().username };
+  const path = crashLogPath(userData);
+  void readFile(path, 'utf8')
+    .catch(() => '')
+    .then((existing) => writeFile(path, appendCrash(existing, formatCrash(record, context))))
+    .catch(() => undefined);
+}
+
+/** P53: nothing here swallows a crash; the record is written and the app does what it would have done anyway. */
+function registerCrashHandlers(): void {
+  process.on('uncaughtException', (error) => recordCrash(crashFromError('uncaught-exception', error)));
+  process.on('unhandledRejection', (reason) => recordCrash(crashFromError('unhandled-rejection', reason)));
+  app.on('render-process-gone', (_event, _contents, details) =>
+    recordCrash({ kind: 'renderer-gone', message: details.reason, detail: { exitCode: details.exitCode } }),
+  );
+  app.on('child-process-gone', (_event, details) =>
+    recordCrash({
+      kind: 'child-gone',
+      message: details.reason,
+      detail: { type: details.type, exitCode: details.exitCode, serviceName: details.serviceName },
+    }),
+  );
+}
+
+/** P53: the bundle the diagnostics button writes: versions, sanitised settings, and the sidecar's own log. */
+async function writeDiagnostics(): Promise<{ path: string | null }> {
+  const userData = app.getPath('userData');
+  const context = { home: app.getPath('home'), appData: userData, userName: userInfo().username };
+  const logs = (sidecar?.getLogs() ?? [])
+    .map((entry) => `[${new Date(entry.ts).toISOString()}] ${entry.level} ${entry.source}: ${entry.message}`)
+    .join('\n');
+  const text = buildDiagnosticBundle({
+    app: {
+      name: 'Mantegle',
+      version: app.getVersion(),
+      electron: process.versions.electron ?? '',
+      chrome: process.versions.chrome ?? '',
+      node: process.versions.node ?? '',
+      platform: process.platform,
+      arch: process.arch,
+    },
+    engine: { ffmpeg_path: settings.ffmpegPath || 'auto' },
+    settings: { ...settings } as unknown as Record<string, unknown>,
+    logs,
+    context,
+  });
+  const picked = await dialog.showSaveDialog({
+    title: 'Save diagnostics',
+    defaultPath: join(app.getPath('documents'), 'mantegle-diagnostics.txt'),
+    filters: [{ name: 'Diagnostics', extensions: ['txt'] }],
+  });
+  if (picked.canceled || !picked.filePath) return { path: null };
+  await writeFile(picked.filePath, text, 'utf8');
+  return { path: picked.filePath };
+}
+
+function registerSettingsIpc(): void {
+  const store = settingsStoreFor(app.getPath('userData'));
+  ipcMain.handle(
+    IPC_CHANNELS.settingsInvoke,
+    async (_e, method: unknown, params: unknown): Promise<RpcOutcome<unknown>> => {
+      if (!isSettingsMethod(method)) return fail('METHOD_NOT_FOUND', 'settings method is not allowed');
+      if (method === 'updateCheck') {
+        // electron-updater is loaded only here, so nothing about it runs while updates are off.
+        const state = await checkOnce(settings, async () => {
+          const mod = await import('electron-updater');
+          return mod.autoUpdater as unknown as UpdaterLike;
+        });
+        return { ok: true, result: state };
+      }
+      if (method === 'diagnostics') {
+        try {
+          return { ok: true, result: await writeDiagnostics() };
+        } catch (err) {
+          return fail('DIAGNOSTICS_FAILED', String(err));
+        }
+      }
+      const outcome = await runSettings(method, params, store, {
+        // Only these folders may be measured or cleared: the app's own cache, and the open project's.
+        roots: () => {
+          const folder = projectService?.currentFolder;
+          return [join(app.getPath('userData'), 'cache'), ...(folder ? [join(folder, 'cache')] : [])];
+        },
+      });
+      if (!outcome.ok) return outcome;
+      if (method === 'save' && 'settings' in outcome.result) {
+        const before = settings;
+        settings = outcome.result.settings;
+        // A saved setting the running engine cannot see would be a setting that does nothing.
+        if (launchRelevant(before, settings)) restartSidecar();
+      }
+      return outcome;
+    },
+  );
 }
 
 function broadcast(channel: string, payload: unknown): void {
@@ -119,6 +261,10 @@ async function runProject(
     }
     case 'pickFile': {
       // P52: the renderer names a kind, never a filter, so it can only ever open the files this app owns.
+      if (str(p['kind']) === 'folder') {
+        const r = await dialog.showOpenDialog({ title: 'Choose a folder', properties: ['openDirectory', 'createDirectory'] });
+        return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+      }
       const kinds: Record<string, { title: string; name: string; extensions: string[] }> = {
         pack: { title: 'Install a pack', name: 'Mantegle packs', extensions: ['mtpack'] },
         brand: { title: 'Open a brand kit', name: 'Brand kits', extensions: ['mtbrand', 'json'] },
@@ -172,6 +318,7 @@ function registerProjectIpc(): void {
     // Opening an older .mtproj migrates its job through the sidecar (null while it is not ready).
     migrateJob: sidecarMigrator(() => sidecar),
   });
+  projectService = service;
   const refreshMenu = (): void => {
     void service.recent().then(
       (recent) => installAppMenu({ send: sendMenuCommand, recent }),
@@ -382,9 +529,18 @@ function start(): void {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  registerCrashHandlers();
   installAppMenu({ send: sendMenuCommand });
   registerProjectIpc();
+  registerSettingsIpc();
+  // Read before the sidecar starts, so the first launch already uses the chosen ffmpeg and folders.
+  try {
+    const loaded = await settingsStoreFor(app.getPath('userData')).load();
+    settings = loaded.settings;
+  } catch {
+    settings = { ...DEFAULT_APP_SETTINGS };
+  }
   startSidecar();
   start();
   app.on('activate', () => {

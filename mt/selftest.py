@@ -77,6 +77,12 @@ def _selftest_p52b(rec, quiet, feed, A, tmp):
     run_p52b(rec)
 
 
+@selftest_check("P53: settings overrides reach the engine")
+def _selftest_p53(rec, quiet, feed, A, tmp):
+    from mt.engine.settings_selftest import run_p53
+    run_p53(rec)
+
+
 @selftest_check("P11: JSON-RPC sidecar server (NDJSON over stdin/stdout)")
 def _selftest_p11(rec, quiet, feed, A, tmp):
     from mt.engine.rpc_selftest import run_p11

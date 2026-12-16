@@ -99,7 +99,7 @@ interface Pending {
 }
 
 export class SidecarManager {
-  private readonly cfg: typeof DEFAULTS & SidecarOptions;
+  private cfg: typeof DEFAULTS & SidecarOptions;
   private child: ChildProcessWithoutNullStreams | null = null;
   private state: SidecarStatus = 'stopped';
   private hello: SidecarHello | null = null;
@@ -118,6 +118,12 @@ export class SidecarManager {
 
   constructor(opts: SidecarOptions) {
     this.cfg = { ...DEFAULTS, ...opts };
+  }
+
+  /** P53: a setting the engine reads from its environment (an ffmpeg path, a cache folder). It takes effect on the next
+   * start: stop() then start() re-spawns with this environment, and the manager, its listeners and its queue stay the same. */
+  setLaunchEnv(env: NodeJS.ProcessEnv): void {
+    this.cfg = { ...this.cfg, env };
   }
 
   get status(): SidecarStatus {
