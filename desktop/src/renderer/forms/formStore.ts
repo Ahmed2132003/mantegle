@@ -135,6 +135,25 @@ export function seedDefaults(job: Obj, m: Manifest): void {
   }
 }
 
+/**
+ * A template's canvas when its own manifest carries no canvas field. The engine requires a canvas on every job
+ * (mt/engine/schema.py REQUIRED_KEYS) and reads it in every render path, but Templates 2, 3 and 4 never ask for one:
+ * mt/templates/t2_lime.py (t2_ask_config) and mt/templates/t3 (_base_tpl) fix 1080x1920, and Template 4 derives it from
+ * t4_canvas, whose 'auto' fallback is 1080x1920. So a fresh job for them never validated until the canvas was typed by hand.
+ */
+const TEMPLATE_CANVAS: Readonly<Record<number, readonly [number, number]>> = {
+  2: [1080, 1920],
+  3: [1080, 1920],
+  5: [1080, 1920],
+};
+
+/** Seeds the template's own canvas when neither the manifest nor the job already carries one (never overwrites). */
+export function seedTemplateCanvas(job: Obj, templateId: number): void {
+  const canvas = TEMPLATE_CANVAS[templateId];
+  if (canvas === undefined || getByPath(job, 'canvas') !== undefined) return;
+  setByPath(job, 'canvas', [...canvas]);
+}
+
 export interface FormDeps {
   project: StoreApi<ProjectState>;
   rpc: () => MantegleApi['rpc'] | undefined;
@@ -309,6 +328,7 @@ export function createFormStore(deps: FormDeps): StoreApi<FormState> {
             else d.job['template_id'] = entry.id;
             if (style !== null) applyStyle(d.job, entry.id, style);
             seedDefaults(d.job, manifest); // after the style, so a saved style's own values win
+            seedTemplateCanvas(d.job, entry.id); // Templates 2/3/4 carry no canvas field of their own
           },
           { label: saved ? 'style' : 'template' },
         );

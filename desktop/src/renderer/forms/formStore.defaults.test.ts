@@ -153,3 +153,69 @@ test('the_real_template_1_manifest_seeds_a_job_that_the_engine_accepts', async (
     expect(job).toHaveProperty(key);
   }
 });
+
+// Templates 2, 3 and 4 have no canvas field in their manifests, but the engine requires one on every job: picking one of
+// them used to leave the job without a canvas, so validate answered "required key 'canvas' is missing" and Play stayed off.
+const MANIFEST_FILES: Readonly<Record<number, string>> = { 2: 't2', 3: 't3', 5: 't4' };
+const realManifest = (id: number): unknown =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../../../../manifests/${MANIFEST_FILES[id]}.json`, import.meta.url),
+      'utf8',
+    ),
+  );
+
+interface RawManifest {
+  template_id: number;
+  groups: { scope?: string; fields: { path: string }[] }[];
+}
+
+test('templates_2_3_and_4_seed_the_canvas_their_own_manifests_do_not_carry', async () => {
+  for (const id of [2, 3, 5]) {
+    const raw = realManifest(id) as RawManifest;
+    // the table in formStore is only needed while these manifests carry no canvas field of their own
+    const hasCanvas = raw.groups.some(
+      (g) => g.scope !== 'template' && g.fields.some((f) => f.path === 'canvas'),
+    );
+    expect(hasCanvas, `Template ${id} now carries its own canvas field`).toBe(false);
+    const project = await openProject();
+    const form = makeForm(project, withManifest(raw).rpc);
+    expect(await form.getState().selectTemplate(entry(id))).toBe(true);
+    const job = jobOf(project);
+    expect(job['template_id']).toBe(id);
+    expect(job['canvas']).toEqual([1080, 1920]);
+    expect(job['output']).toBe('');
+    expect(job['video']).toBe('');
+  }
+});
+
+test('a_canvas_the_job_already_carries_survives_the_template_pick', async () => {
+  const project = await openProject({ schema_version: 1, canvas: [720, 1280] });
+  const form = makeForm(project, withManifest(realManifest(3)).rpc);
+  await form.getState().selectTemplate(entry(3));
+  expect(jobOf(project)['canvas']).toEqual([720, 1280]);
+});
+
+test('the_seeded_canvas_is_part_of_the_same_undoable_template_pick', async () => {
+  const project = await openProject();
+  const form = makeForm(project, withManifest(realManifest(5)).rpc);
+  await form.getState().selectTemplate(entry(5));
+  expect(jobOf(project)['canvas']).toEqual([1080, 1920]);
+  project.getState().undo(); // one command: the template pick and everything it seeded
+  expect(jobOf(project)).toEqual({ schema_version: 1 });
+});
+
+test('a_saved_style_canvas_is_not_replaced_by_the_template_canvas', async () => {
+  const { rpc } = rpcWith({
+    get_saved_template: () =>
+      ok({
+        template: { template_id: 2, canvas: [1920, 1080] },
+        manifest: realManifest(2),
+        issues: [],
+      }),
+  });
+  const project = await openProject();
+  const form = makeForm(project, rpc);
+  await form.getState().selectTemplate(entry(2, { saved: true, path: '/t/s.json' }));
+  expect(jobOf(project)['canvas']).toEqual([1920, 1080]);
+});
