@@ -162,7 +162,7 @@ test('visibleIf_reveals_and_hides_dependent_fields_as_the_controlling_value_chan
   change('input-background.type', 'color');
   expect(el('field-background.value').getAttribute('data-field-type')).toBe('color');
   expect(el('input-background.value-swatch')).toBeTruthy();
-  expect(job(project)['background']).toEqual({ type: 'color' });
+  expect(job(project)['background']).toEqual({ type: 'color', value: '#101820' }); // the seeded value is kept
   change('input-background.type', 'tech');
   expect(screen.queryByTestId('field-background.value')).toBeNull();
 });
@@ -174,7 +174,7 @@ test('edits_write_nested_and_namespaced_paths_and_undo_redo_restore_them', async
   change('input-video_box.x', '40');
   expect(job(project)).toMatchObject({ t2: { name: 'Sara' }, video_box: { x: 40 } });
   act(() => project.getState().undo());
-  expect(job(project)['video_box']).toBeUndefined();
+  expect(job(project)['video_box']).toEqual({ mode: 'fill' }); // the seeded default stays, the edit is undone
   expect((el('input-video_box.x') as HTMLInputElement).value).toBe('');
   act(() => project.getState().redo());
   expect((el('input-video_box.x') as HTMLInputElement).value).toBe('40');
@@ -201,7 +201,7 @@ test('raw_json_fields_commit_only_valid_json', async () => {
   await select(form);
   change('input-cards', '[{"a"');
   expect(el('input-cards-invalid')).toBeTruthy();
-  expect(job(project)['cards']).toBeUndefined();
+  expect(job(project)['cards']).toEqual([]); // the seeded default, not the broken JSON
   change('input-cards', '[{"a":1}]');
   expect(screen.queryByTestId('input-cards-invalid')).toBeNull();
   expect(job(project)['cards']).toEqual([{ a: 1 }]);

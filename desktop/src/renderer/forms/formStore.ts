@@ -5,7 +5,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { MantegleApi, RpcErrorInfo, RpcMethods, RpcOutcome } from '../../shared/ipc';
 import { selectProject } from '../store/projectStore';
 import type { ProjectState } from '../store/projectStore';
-import { TEMPLATE_NAMESPACES, parseManifest, setByPath } from './model';
+import { TEMPLATE_NAMESPACES, fieldPath, getByPath, parseManifest, setByPath } from './model';
 import type { Manifest, Obj } from './model';
 import { EMPTY_MAPPED, mapIssues, toIssues } from './validation';
 import type { Issue, MappedIssues } from './validation';
@@ -110,6 +110,29 @@ export function applyStyle(job: Obj, id: number, style: Obj): void {
   const ns = TEMPLATE_NAMESPACES[id];
   const nsv = ns === undefined ? undefined : style[ns];
   if (ns !== undefined && isRec(nsv)) job[ns] = nsv;
+}
+
+/** A seeded array or object must not alias the manifest's own value. */
+function copyDefault(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(copyDefault);
+  return isRec(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copyDefault(x)])) : v;
+}
+
+/**
+ * Fills a job with the manifest's own defaults (call inside an edit recipe, after applyStyle): every field the job does
+ * not carry yet, so a freshly picked template is a valid job without the user typing each key by hand. A value the job
+ * already has is left alone, and so is a saved style's own value, because the style was applied first. Fields of list
+ * items ("captions[].srt") belong to the list module and a null default means unset: both are skipped.
+ */
+export function seedDefaults(job: Obj, m: Manifest): void {
+  for (const g of m.groups) {
+    for (const f of g.fields) {
+      if (f.default === undefined || f.default === null || f.path.includes('[]')) continue;
+      const path = fieldPath(m, g, f.path);
+      if (getByPath(job, path) !== undefined) continue;
+      setByPath(job, path, copyDefault(f.default));
+    }
+  }
 }
 
 export interface FormDeps {
@@ -285,6 +308,7 @@ export function createFormStore(deps: FormDeps): StoreApi<FormState> {
             if (entry.id === 1) delete d.job['template_id']; // Template 1 jobs carry no template_id
             else d.job['template_id'] = entry.id;
             if (style !== null) applyStyle(d.job, entry.id, style);
+            seedDefaults(d.job, manifest); // after the style, so a saved style's own values win
           },
           { label: saved ? 'style' : 'template' },
         );
